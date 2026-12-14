@@ -10,6 +10,19 @@ Gerät -> nginx -> App (3x) -> Postgres (Wahrheit: Nachrichten, seq, Lesestand)
 
 Ablauf beim Senden: in Postgres speichern, dem Absender bestätigen (`ack`), dann über Redis an die Instanzen mit den Empfängern veröffentlichen.
 
+## Aufgabe
+
+Tag 7 im DevMaxx-Adventskalender: [Chat messaging](https://www.devmaxx.dev/advent/day/7). In eigenen Worten:
+
+- **Ausgangslage:** Die App bekommt einen Chat. Handys verlieren dabei immer wieder die Verbindung.
+- **Ziel:** Nachrichten kommen sofort und in der richtigen Reihenfolge an, auch nach einer Offline-Phase.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Sofort | WebSockets, Redis Pub/Sub zwischen den Instanzen |
+| In Reihenfolge | fortlaufende Nummer (`seq`) je Gespräch, vergeben in Postgres |
+| Auch nach Funkloch | das Gerät nennt seine letzte `seq` und bekommt alles danach aus Postgres |
+
 ## Starten
 
 ```powershell

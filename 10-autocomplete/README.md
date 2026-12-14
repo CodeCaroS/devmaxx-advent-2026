@@ -7,6 +7,19 @@ Browser -> nginx (Microcache) -> App (3x, je ein Präfix-Index im Speicher) -> P
                                        ^ baut den Index im Hintergrund        ^ Stapel-Schreiben
 ```
 
+## Aufgabe
+
+Tag 10 im DevMaxx-Adventskalender: [Search autocomplete](https://www.devmaxx.dev/advent/day/10). In eigenen Worten:
+
+- **Ausgangslage:** Das Suchfeld schlägt Begriffe vor, aber erst, wenn die Eingabe schon fertig ist.
+- **Ziel:** Vorschläge, die mit jedem Tastendruck Schritt halten.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Schnell genug für jeden Tastendruck | Präfix-Index im Speicher jeder Instanz, keine Datenbankabfrage je Anfrage |
+| Keine veralteten Vorschläge im Feld | Antworten zu älteren Tastendrücken werden verworfen |
+| Sinnvolle Reihenfolge | Suchhäufigkeit, ältere Suchen zählen weniger |
+
 ## Starten
 
 ```powershell

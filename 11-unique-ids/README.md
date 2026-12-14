@@ -10,6 +10,19 @@ Client -> nginx -> App (3x) -> Shard 1 (Postgres)   Nachrichten von Autoren A
 
 Eine ID besteht aus 0 | 41 Bit Millisekunden seit dem eigenen Epoch (2026-01-01) | 10 Bit Worker | 12 Bit Sequenz. Das oberste Bit bleibt 0, die ID passt also in ein Postgres-`bigint`.
 
+## Aufgabe
+
+Tag 11 im DevMaxx-Adventskalender: [Unique IDs](https://www.devmaxx.dev/advent/day/11). In eigenen Worten:
+
+- **Ausgangslage:** Der Chat speichert seine Nachrichten jetzt verteilt auf viele Datenbank-Shards, und jede neue Nachricht braucht eine ID.
+- **Ziel:** IDs, die nie doppelt vorkommen, nach Zeit sortieren und beim Schreiben nie auf einen anderen Server warten.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Nie doppelt | Worker-Nummer je Instanz, per Lease vergeben |
+| Nach Zeit sortierbar | Millisekunden stehen in den obersten Bits (so genau wie die Uhren der Instanzen) |
+| Kein Warten auf andere Server | jede Instanz erzeugt IDs lokal, die Lease wird im Hintergrund erneuert |
+
 ## Starten
 
 ```powershell

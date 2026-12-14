@@ -9,6 +9,19 @@ Nutzer -> nginx -> App (3x, jeweils mit Worker) -> Redis (Timelines)
 
 Hybrider Fan-out: Postet ein normales Konto, schreibt ein Worker die Post-ID in die Timeline jedes Followers (Redis, sortierte Menge, höchstens 800 IDs). Konten mit vielen Followern werden nicht verteilt. Ihre letzten Posts liegen einmal pro Autor in Redis und werden beim Lesen dazugemischt.
 
+## Aufgabe
+
+Tag 6 im DevMaxx-Adventskalender: [Social news feed](https://www.devmaxx.dev/advent/day/6). In eigenen Worten:
+
+- **Ausgangslage:** Die Startseite der App braucht Sekunden zum Laden, und je mehr Konten jemand folgt, desto länger dauert es.
+- **Ziel:** Ein Feed, der sofort da ist, auch wenn gerade ein prominentes Konto etwas veröffentlicht.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Feed lädt sofort | vorbereitete Timelines in Redis statt Join bei jedem Aufruf |
+| Prominente Konten bremsen nicht | ihre Posts werden nicht verteilt, sondern beim Lesen dazugemischt |
+| Viele gefolgte Konten | die Arbeit passiert beim Posten im Hintergrund, nicht beim Lesen |
+
 ## Starten
 
 ```powershell

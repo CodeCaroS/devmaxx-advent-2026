@@ -9,6 +9,19 @@ Fahrer / Fahrgast -> nginx -> App (3x) -> Redis    (aktuelle Positionen, Angebot
 
 Annahme aus der Aufgabe: Rush Hour, einige tausend Fahrer, jeder meldet sich alle 3 s (Annahme), Fahrgäste brauchen die Autos in der Nähe in unter einer Sekunde.
 
+## Aufgabe
+
+Tag 13 im DevMaxx-Adventskalender: [Ride sharing](https://www.devmaxx.dev/advent/day/13). In eigenen Worten:
+
+- **Ausgangslage:** Fahrgäste öffnen die App und erwarten innerhalb einer Sekunde Autos in der Nähe, während alle Fahrer ständig unterwegs sind.
+- **Ziel:** Laufend wissen, wo jeder Fahrer ist, und jedem Fahrgast einen nahen Fahrer zuteilen.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Positionen laufend verfolgen | letzte Position je Fahrer in Redis GEO, ohne Verlauf |
+| Autos in unter einer Sekunde | Umkreissuche in Redis (gemessen bis 1.000 Fahrer, siehe Messungen) |
+| Naher Fahrer, nur einer | Angebot an den nächsten freien Fahrer, endgültige Entscheidung in Postgres |
+
 ## Starten
 
 ```powershell

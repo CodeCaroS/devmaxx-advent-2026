@@ -8,6 +8,19 @@ Client -> API -> Postgres (Tabelle notifications) <- Worker (3x) -> Push-Anbiete
                       '-- Kampagne: Worker verteilen    '-- globales Limit (Token-Bucket in Postgres)
 ```
 
+## Aufgabe
+
+Tag 8 im DevMaxx-Adventskalender: [Notifications](https://www.devmaxx.dev/advent/day/8). In eigenen Worten:
+
+- **Ausgangslage:** Push-Nachrichten kommen zu spät, doppelt oder mitten in der Nacht, und Nutzer schalten sie deshalb ab.
+- **Ziel:** Eine Pipeline, die jede Nachricht einmal, pünktlich und nur dann sendet, wenn sie passt.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Einmal | eindeutiger Dedupe-Schlüssel, dieselbe Nachrichten-ID bei jeder Wiederholung (Restrisiko siehe Abschnitt Zustellung) |
+| Pünktlich | dringende Nachrichten vor Marketing, eigene Reserve im Sendelimit, Verfallszeit |
+| Nur wenn passend | Ruhezeiten in der Zeitzone des Nutzers, Abbestellungen und Häufigkeitsgrenze, geprüft beim Senden |
+
 ## Starten
 
 ```powershell

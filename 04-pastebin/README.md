@@ -6,6 +6,19 @@ Text einfügen, Link teilen. Wer den Link hat, kann lesen. Pastes ändern sich n
 Browser -> CDN (nginx) -> App -> Postgres (Zeile) + Object Storage (Text)
 ```
 
+## Aufgabe
+
+Tag 4 im DevMaxx-Adventskalender: [Pastebin](https://www.devmaxx.dev/advent/day/4). In eigenen Worten:
+
+- **Ausgangslage:** Entwickler teilen Logs und Code-Schnipsel über Links, und diese Links verbreiten sich weit.
+- **Ziel:** Ein Dienst, der Texte speichert und sie jedem mit dem Link schnell ausliefert.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Viele Texte speichern | Metadaten in Postgres, Text im Object Storage |
+| Schnell ausliefern | CDN vor der App, beliebte Pastes zusätzlich im Speicher der App |
+| Zugriff nur mit Link | zufällige ID mit 12 Zeichen, praktisch nicht zu erraten |
+
 ## Starten
 
 ```powershell

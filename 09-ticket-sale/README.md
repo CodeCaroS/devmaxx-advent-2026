@@ -12,6 +12,19 @@ Besucher -> nginx -> App (3x) -> Redis    (Warteraum: Position, Zulassung)
 - **Plätze (Postgres):** Ein bedingtes `UPDATE` setzt "frei oder Reservierung abgelaufen" auf "reserviert von mir". Die Datenbank entscheidet allein, es gibt keine verteilte Sperre.
 - **Kauf:** Idempotenz-Schlüssel, Reservierung verlängern, Zahlung (simuliert), Plätze als verkauft eintragen. Während der Zahlung ist keine Transaktion offen.
 
+## Aufgabe
+
+Tag 9 im DevMaxx-Adventskalender: [Ticket flash sale](https://www.devmaxx.dev/advent/day/9). In eigenen Worten:
+
+- **Ausgangslage:** Um 10:00 Uhr startet der Verkauf für die größte Tour des Jahres. Im Vorjahr wurden Plätze doppelt verkauft, dann fiel die Seite aus.
+- **Ziel:** Ein Verkauf, der nie mehr Plätze verkauft als vorhanden und den Ansturm übersteht.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Kein Platz doppelt | bedingtes `UPDATE` in Postgres, dazu ein eindeutiger Index als letzte Sicherung |
+| Ansturm überstehen | Warteraum in Redis, Einlass mit fester Rate |
+| Keine doppelte Zahlung | Idempotenz-Schlüssel je Kauf |
+
 ## Starten
 
 ```powershell

@@ -3,7 +3,7 @@
 [![CI](https://github.com/CodeCaroS/devmaxx-advent-2026/actions/workflows/ci.yml/badge.svg)](https://github.com/CodeCaroS/devmaxx-advent-2026/actions/workflows/ci.yml)
 
 Eigene Umsetzungen zu den Themen des [DevMaxx-Adventskalenders](https://www.devmaxx.dev/advent).
-Hier liegt nur eigener Code, keine Quizfragen oder Antworten.
+Jedes Projekt-README hat einen Abschnitt „Aufgabe“: worum es an dem Tag ging, in eigenen Worten, und womit es hier gelöst ist. Quizfragen, Antworten und Originaltexte liegen nicht hier.
 
 | Nr. | Projekt | Worum es geht | Bausteine |
 | --- | --- | --- | --- |
