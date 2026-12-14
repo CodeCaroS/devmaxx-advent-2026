@@ -9,6 +9,19 @@ Worker (ffmpeg) <- Job mit Lease ---------+--> Object Storage (streams)
 Zuschauer -> CDN (nginx, Cache) -> Origin (nginx, zählt) -> Object Storage (streams)
 ```
 
+## Aufgabe
+
+Tag 12 im DevMaxx-Adventskalender: [Video streaming](https://www.devmaxx.dev/advent/day/12). In eigenen Worten:
+
+- **Ausgangslage:** Das Unternehmen startet einen Streaming-Dienst, die erste Premiere ist am Freitag.
+- **Ziel:** Der Weg vom Upload zum Stream, der schnell startet und auf jeder Verbindung weiterläuft.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Vom Upload zum Stream | Upload in den Object Storage, Umwandlung durch ffmpeg-Worker |
+| Läuft auf jeder Verbindung | HLS mit 240p, 480p und 720p, der Player wechselt die Stufe |
+| Schneller Start, viele Zuschauer | Segmente von 4 s aus dem CDN-Cache |
+
 ## Starten
 
 ```powershell

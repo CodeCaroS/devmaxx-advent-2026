@@ -6,6 +6,19 @@ Begrenzt Anfragen pro API-Key, ohne andere Keys zu bremsen. Mehrere Gateways zä
 Client -> nginx -> Gateway (3x) -> Redis
 ```
 
+## Aufgabe
+
+Tag 2 im DevMaxx-Adventskalender: [Rate limiter](https://www.devmaxx.dev/advent/day/2). In eigenen Worten:
+
+- **Ausgangslage:** Einige Scraper überlasten die öffentliche API, und zahlende Kunden bekommen das zu spüren.
+- **Ziel:** Eine Begrenzung je API-Key, die alle anderen Keys nicht ausbremst.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Grenze je API-Key | Token Bucket pro Key |
+| Gilt über alle Gateways | gemeinsamer Stand in Redis, atomar per Lua-Skript |
+| Andere werden nicht langsamer | höchstens 50 ms Warten auf Redis, danach lokale Limits je Gateway |
+
 ## Starten
 
 ```powershell

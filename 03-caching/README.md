@@ -6,6 +6,20 @@ Ein Shop liest Produkte aus Postgres. Ein Redis-Cache davor fängt den Ansturm b
 Client -> App -> Redis (Cache) -> Postgres
 ```
 
+## Aufgabe
+
+Tag 3 im DevMaxx-Adventskalender: [Caching strategies](https://www.devmaxx.dev/advent/day/3). In eigenen Worten:
+
+- **Ausgangslage:** Bei jedem Sale-Start wird der Shop sehr langsam, Engpass ist die Datenbank.
+- **Ziel:** Caches vor der Datenbank, mit einer klaren Entscheidung, was hineinkommt, wie lange es bleibt und wann es wieder verschwindet.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Was kommt hinein | nur gelesene Produkte (Cache-Aside), nichts wird vorgeladen |
+| Wie lange bleibt es | 60 s plus bis zu 10 % Zufall |
+| Wann geht es | nach Ablauf, bei Preisänderung sofort, bei vollem Speicher das am längsten ungenutzte |
+| Datenbank beim Ansturm schonen | gleichzeitige Anfragen auf dasselbe Produkt teilen sich eine Abfrage |
+
 ## Starten
 
 ```powershell

@@ -2,6 +2,19 @@
 
 Kurzlinks für Kampagnen, mit Klickzähler. Node.js ab Version 24, keine Abhängigkeiten.
 
+## Aufgabe
+
+Tag 1 im DevMaxx-Adventskalender: [URL shortener](https://www.devmaxx.dev/advent/day/1). In eigenen Worten:
+
+- **Ausgangslage:** Das Marketing möchte für jede Anzeigenkampagne einen Kurzlink und wissen, wie oft er geklickt wird.
+- **Ziel:** Ein Dienst, der aus einer langen URL eine kurze macht und Besucher zum Ziel weiterleitet.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Kurzer Link aus langer URL | zufälliger Code mit 7 Zeichen, bei Kollision neu gewürfelt |
+| Klicks je Kampagne zählen | eigener Code je Kampagne, Zählen und Nachschlagen in einer SQLite-Anweisung |
+| Jeder Klick kommt an | Weiterleitung mit `302` und `no-store`, damit Browser sie nicht behalten |
+
 ## Starten
 
 ```powershell

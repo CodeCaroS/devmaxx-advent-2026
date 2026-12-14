@@ -6,6 +6,19 @@ Projekt 1, gebaut für den Ansturm: Ein Launch-Post schickt alle gleichzeitig au
 Nutzer -> nginx (Load Balancer) -> App (3x) -> Redis (Cache) -> Postgres
 ```
 
+## Aufgabe
+
+Tag 5 im DevMaxx-Adventskalender: [URL shortener launch day](https://www.devmaxx.dev/advent/day/5). In eigenen Worten:
+
+- **Ausgangslage:** Der Kurzlink-Dienst aus Tag 1 geht live, und ein Launch-Post schickt sehr viele Menschen gleichzeitig hin.
+- **Ziel:** Der Dienst bleibt unter echter Last erreichbar.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Ansturm auf wenige Links | drei App-Instanzen hinter nginx, Links aus Redis |
+| Klicks trotz Last zählen | im Speicher sammeln, einmal pro Sekunde gebündelt schreiben |
+| Bei Ausfällen erreichbar bleiben | ohne Redis direkt aus Postgres lesen, feste Zeitlimits |
+
 ## Starten
 
 ```powershell

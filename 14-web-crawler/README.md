@@ -12,6 +12,19 @@ Status-API (8080) -> Postgres (Frontier: hosts, urls) <- Worker (3x, je 32 paral
                                                      Fake-DNS (web.test) -+
 ```
 
+## Aufgabe
+
+Tag 14 im DevMaxx-Adventskalender: [Web crawler](https://www.devmaxx.dev/advent/day/14). In eigenen Worten:
+
+- **Ausgangslage:** Ein Suchmaschinen-Startup braucht jeden Monat eine frische Kopie des öffentlichen Webs.
+- **Ziel:** Ein Crawler, der Milliarden Seiten schnell holt, ohne eine einzelne Website zu überlasten.
+
+| Gefragt | Hier gelöst mit |
+| --- | --- |
+| Schnell | mehrere Worker, jeder mit vielen Hosts parallel |
+| Keine Website überlasten | je Host höchstens eine Anfrage gleichzeitig, mit Mindestabstand, dazu robots.txt |
+| Milliarden Seiten | hier nur im Kleinen gegen eine Fake-Welt gemessen und hochgerechnet (siehe Messung und Rechnung) |
+
 ## Starten
 
 ```powershell
