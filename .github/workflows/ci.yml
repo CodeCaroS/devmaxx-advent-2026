@@ -26,6 +26,15 @@ jobs:
           - 03-caching
           - 04-pastebin
           - 05-url-shortener-launch
+          - 06-news-feed
+          - 07-chat
+          - 08-notifications
+          - 09-ticket-sale
+          - 10-autocomplete
+          - 11-unique-ids
+          - 12-video-streaming
+          - 13-ride-sharing
+          - 14-web-crawler
     defaults:
       run:
         working-directory: ${{ matrix.project }}
@@ -51,6 +60,15 @@ jobs:
           - 03-caching
           - 04-pastebin
           - 05-url-shortener-launch
+          - 06-news-feed
+          - 07-chat
+          - 08-notifications
+          - 09-ticket-sale
+          - 10-autocomplete
+          - 11-unique-ids
+          - 12-video-streaming
+          - 13-ride-sharing
+          - 14-web-crawler
     defaults:
       run:
         working-directory: ${{ matrix.project }}
