@@ -1,0 +1,160 @@
+# Everything runs in a closed network ("internal": no way out to the real internet). The crawler
+# finds the fake sites through a fake DNS that knows only the fake domain web.test.
+x-app: &app
+  build: .
+  image: web-crawler-app
+  init: true
+  restart: unless-stopped
+
+x-crawl: &crawl
+  MIN_DELAY_MS: ${MIN_DELAY_MS:-500}
+  MAX_CRAWL_DELAY_S: 3
+
+services:
+  # Counts, queue sizes and per-host state. The only published port.
+  status:
+    <<: *app
+    command: ["node", "src/status-main.ts"]
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:3000"
+    environment:
+      DATABASE_URL: postgres://crawl:crawl@db:5432/crawl
+      PORT: 3000
+    networks: [crawl, edge]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/status').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  worker:
+    <<: *app
+    environment:
+      <<: *crawl
+      DATABASE_URL: postgres://crawl:crawl@db:5432/crawl
+      # Fake seed and demo-only settings. Without SEEDS nothing is crawled; without ALLOW_CIDRS no private address is.
+      SEEDS: ${SEEDS:-http://hub.web.test/}
+      SCOPE_SUFFIX: .web.test
+      ALLOW_CIDRS: 10.114.0.0/24
+      BODY_DIR: /data/bodies
+      PORT: 3001
+      CONCURRENCY: 32
+      FETCH_TIMEOUT_MS: 3000
+      LEASE_S: 15
+      PAGE_BUDGET: 45
+      MAX_DEPTH: 8
+      MAX_ATTEMPTS: 3
+      MAX_BACKOFF_S: 8
+      ROBOTS_RETRY_S: 20
+      RECRAWL_INITIAL_S: 40
+      RECRAWL_MIN_S: 20
+    deploy:
+      replicas: ${WORKERS:-3}
+    dns: [10.114.0.2]
+    networks: [crawl]
+    volumes:
+      - bodies:/data/bodies
+    stop_grace_period: 10s # running requests finish (3 s), then the pool closes
+    depends_on:
+      db:
+        condition: service_healthy
+      fake-web:
+        condition: service_healthy
+      dns:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  # Hundreds of host names behind one server: latencies, broken sites, one trap, one 429 host, hostile bodies.
+  fake-web:
+    <<: *app
+    command: ["node", "fake-web/main.ts"]
+    environment:
+      <<: *crawl
+      PORT: 80
+      FAKE_HOSTS: ${FAKE_HOSTS:-300}
+      FAKE_CHANGE_MS: 20000
+    networks:
+      crawl:
+        ipv4_address: 10.114.0.10
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1/__health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  dns:
+    <<: *app
+    command: ["node", "fake-web/main.ts", "dns"]
+    environment:
+      FAKE_WEB_IP: 10.114.0.10
+    networks:
+      crawl:
+        ipv4_address: 10.114.0.2
+    healthcheck:
+      test: ["CMD", "node", "scripts/dnscheck.ts"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # Frontier and page metadata. Credentials are for local trials only; the port is not published.
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: crawl
+      POSTGRES_PASSWORD: crawl
+      POSTGRES_DB: crawl
+    volumes:
+      - frontier:/var/lib/postgresql
+    networks: [crawl]
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U crawl -d crawl # TCP: during first start the setup server listens on the socket only
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  # docker compose --profile load run --rm load
+  load:
+    <<: *app
+    profiles: [load]
+    command: ["node", "scripts/load.ts"]
+    environment:
+      STATUS_URL: http://status:3000
+      FAKE_URL: http://fake-web
+      PAGE_BUDGET: 45
+    networks: [crawl]
+    restart: "no"
+    depends_on:
+      status:
+        condition: service_healthy
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgres://crawl:crawl@db:5432/crawl
+    networks: [crawl]
+    depends_on:
+      db:
+        condition: service_healthy
+
+networks:
+  crawl:
+    internal: true # no route to the real internet
+    ipam:
+      config:
+        - subnet: 10.114.0.0/24
+          ip_range: 10.114.0.128/25 # automatic addresses stay away from the two fixed ones
+  edge: {}
+
+volumes:
+  frontier:
+  bodies:
