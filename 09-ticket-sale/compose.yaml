@@ -1,0 +1,79 @@
+services:
+  lb:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      DATABASE_URL: postgres://tickets:tickets@db:5432/tickets
+      REDIS_URL: redis://queue:6379
+      SECRET: ${SECRET:-local-trial-secret-change-me} # must be the same on every replica
+      SALE_START: ${SALE_START:-2000-01-01T00:00:00Z} # ISO time; the default means: already open
+      SEAT_COUNT: ${SEAT_COUNT:-300}
+      MAX_SEATS: ${MAX_SEATS:-4}
+      ADMIT_PER_SEC: ${ADMIT_PER_SEC:-50}
+      MAX_ACTIVE: ${MAX_ACTIVE:-200}
+      PAYMENT_MS: ${PAYMENT_MS:-300}
+    deploy:
+      replicas: ${APPS:-3}
+    stop_grace_period: 15s # a purchase in flight finishes (payment 5 s at most)
+    depends_on:
+      db:
+        condition: service_healthy
+      queue:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Seats, orders and the ledger of the fake payment provider. Credentials are for local trials only; nothing is published outside Docker.
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: tickets
+      POSTGRES_PASSWORD: tickets
+      POSTGRES_DB: tickets
+    volumes:
+      - seats:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U tickets -d tickets # TCP: during first start the setup server listens on the socket only
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  # Waiting room. Written to disk every second, so a restart keeps the queue (at most 1 s of joins is lost).
+  queue:
+    image: redis:8-alpine
+    command: redis-server --appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction
+    volumes:
+      - queue:/data
+    healthcheck:
+      test: redis-cli ping | grep -q PONG
+      interval: 2s
+      retries: 10
+    restart: unless-stopped
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgres://tickets:tickets@db:5432/tickets
+      REDIS_URL: redis://queue:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      queue:
+        condition: service_healthy
+
+volumes:
+  seats:
+  queue:
