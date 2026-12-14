@@ -1,0 +1,67 @@
+services:
+  lb:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      DATABASE_URL: postgres://suggest:suggest@db:5432/suggest
+      MIN_COUNT: ${MIN_COUNT:-5}
+      HALF_LIFE_HOURS: ${HALF_LIFE_HOURS:-72}
+      REBUILD_MS: ${REBUILD_MS:-30000}
+    deploy:
+      replicas: ${APPS:-3}
+    stop_grace_period: 20s # finish running requests (3 s), then write the searches still in memory
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Aggregated search counts. Credentials are for local trials only; nothing is published outside Docker.
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: suggest
+      POSTGRES_PASSWORD: suggest
+      POSTGRES_DB: suggest
+    volumes:
+      - terms:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U suggest -d suggest # TCP: during first start the setup server listens on the socket only
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  # docker compose --profile tools run --rm seed [count]
+  seed:
+    profiles: [tools]
+    build: .
+    command: ["node", "scripts/seed.ts"]
+    environment:
+      DATABASE_URL: postgres://suggest:suggest@db:5432/suggest
+    depends_on:
+      db:
+        condition: service_healthy
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgres://suggest:suggest@db:5432/suggest
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  terms:
