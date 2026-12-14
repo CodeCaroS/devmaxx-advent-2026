@@ -1,0 +1,71 @@
+services:
+  lb:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Web and worker in one process. Every replica runs both; SKIP LOCKED shares the jobs.
+  app:
+    build: .
+    init: true
+    environment:
+      DATABASE_URL: postgres://feed:feed@db:5432/feed
+      REDIS_URL: redis://cache:6379
+      CELEBRITY_THRESHOLD: ${CELEBRITY_THRESHOLD:-500}
+    deploy:
+      replicas: ${APPS:-3}
+    stop_grace_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Truth: accounts, follows, posts, fan-out jobs. Credentials are for local trials only; nothing is published outside Docker.
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: feed
+      POSTGRES_PASSWORD: feed
+      POSTGRES_DB: feed
+    volumes:
+      - feed-data:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U feed -d feed # TCP: during first start the setup server listens on the socket only
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  # Timelines are rebuildable from Postgres, so nothing is written to disk. Evicts old keys when full.
+  cache:
+    image: redis:8-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: redis-cli ping | grep -q PONG
+      interval: 2s
+      retries: 10
+    restart: unless-stopped
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgres://feed:feed@db:5432/feed
+      REDIS_URL: redis://cache:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+
+volumes:
+  feed-data:
