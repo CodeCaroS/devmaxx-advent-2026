@@ -37,7 +37,7 @@ services:
     volumes:
       - links:/var/lib/postgresql
     healthcheck:
-      test: pg_isready -U short -d short
+      test: pg_isready -h 127.0.0.1 -U short -d short # TCP: during first start the setup server listens on the socket only
       interval: 2s
       retries: 15
     restart: unless-stopped

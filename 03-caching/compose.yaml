@@ -26,7 +26,7 @@ services:
     volumes:
       - products:/var/lib/postgresql
     healthcheck:
-      test: pg_isready -U shop -d shop
+      test: pg_isready -h 127.0.0.1 -U shop -d shop # TCP: during first start the setup server listens on the socket only
       interval: 2s
       retries: 15
     restart: unless-stopped
