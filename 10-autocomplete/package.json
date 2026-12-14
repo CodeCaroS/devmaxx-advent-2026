@@ -1,0 +1,18 @@
+{
+  "name": "autocomplete",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test test/*.test.ts",
+    "load": "node scripts/load.ts",
+    "seed": "node scripts/seed.ts",
+    "bench": "node --expose-gc scripts/bench-index.ts"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

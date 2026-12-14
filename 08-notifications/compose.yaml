@@ -1,0 +1,90 @@
+name: advent08-notifications
+
+x-worker-env: &worker-env
+  DATABASE_URL: postgres://push:push@db:5432/push
+  PROVIDER_URL: http://provider:4000
+  GLOBAL_RATE_PER_SEC: ${GLOBAL_RATE_PER_SEC:-200}
+  LEASE_MS: ${LEASE_MS:-10000}
+  CONCURRENCY: ${CONCURRENCY:-16}
+
+services:
+  api:
+    build: .
+    init: true
+    command: ["node", "src/main.ts", "api"]
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:3000"
+    environment:
+      DATABASE_URL: postgres://push:push@db:5432/push
+    stop_grace_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build: .
+    init: true
+    command: ["node", "src/main.ts", "worker"]
+    environment: *worker-env
+    deploy:
+      replicas: ${WORKERS:-3}
+    stop_grace_period: 15s # running provider calls (timeout 5 s) finish and are recorded
+    # No port: the loop touches a file every round, a stuck loop makes the file old.
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(Date.now() - require('node:fs').statSync('/tmp/heartbeat').mtimeMs < 10000 ? 0 : 1)"]
+      interval: 3s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+      provider:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Fake push provider. It misbehaves on purpose; the defaults are the values of the load run.
+  # Published on localhost only so that the load script can read its counters.
+  provider:
+    build: .
+    init: true
+    command: ["node", "src/provider.ts"]
+    ports:
+      - "127.0.0.1:${PROVIDER_PORT:-8208}:4000"
+    environment:
+      PORT: 4000
+      LATENCY_MS: ${LATENCY_MS:-40}
+      JITTER_MS: ${JITTER_MS:-20}
+      ERROR_RATE: ${ERROR_RATE:-0.03}
+      RATE_429: ${RATE_429:-0.02}
+      MAX_PER_SECOND: ${MAX_PER_SECOND:-300}
+      LOST_RATE: ${LOST_RATE:-0.03}
+    restart: unless-stopped
+
+  # Credentials are for local trials only; nothing is published outside Docker.
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: push
+      POSTGRES_PASSWORD: push
+      POSTGRES_DB: push
+    volumes:
+      - queue:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U push -d push # TCP: during first start the setup server listens on the socket only
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgres://push:push@db:5432/push
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  queue:

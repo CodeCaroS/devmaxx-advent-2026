@@ -1,0 +1,71 @@
+services:
+  lb:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      DATABASE_URL: postgres://ride:ride@db:5432/ride
+      REDIS_URL: redis://cache:6379
+      OFFER_MS: ${OFFER_MS:-15000}
+      CELL_DEG: ${CELL_DEG:-1}
+    deploy:
+      replicas: ${APPS:-3}
+    stop_grace_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Rides. Credentials are for local trials only; nothing is published outside Docker.
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ride
+      POSTGRES_PASSWORD: ride
+      POSTGRES_DB: ride
+    volumes:
+      - rides:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U ride -d ride # TCP: during first start the setup server listens on the socket only
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  # Live driver positions and offer claims. Nothing is written to disk: positions are only valid for seconds.
+  cache:
+    image: redis:8-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 128mb --maxmemory-policy noeviction
+    healthcheck:
+      test: redis-cli ping | grep -q PONG
+      interval: 2s
+      retries: 10
+    restart: unless-stopped
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgres://ride:ride@db:5432/ride
+      REDIS_URL: redis://cache:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+
+volumes:
+  rides:

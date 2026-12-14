@@ -1,0 +1,5 @@
+# One word or phrase per line. A word blocks every term that contains it as a word.
+# Read again on every index rebuild, so edits apply without a restart.
+# Entries here are placeholders for the demo.
+casino
+gratis geld

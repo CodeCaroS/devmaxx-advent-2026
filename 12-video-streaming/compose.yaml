@@ -1,0 +1,112 @@
+services:
+  cdn:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./cdn.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./stream-common.conf:/etc/nginx/stream-common.conf:ro
+      - cache:/var/cache/nginx
+    healthcheck:
+      test: wget -q -O /dev/null http://127.0.0.1/healthz
+      interval: 3s
+      retries: 10
+    depends_on:
+      app:
+        condition: service_healthy
+      origin:
+        condition: service_healthy
+    restart: unless-stopped
+
+  origin:
+    image: nginx:stable-alpine
+    volumes:
+      - ./origin.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: nc -z 127.0.0.1 80 # not an HTTP request: the origin request counter stays clean
+      interval: 3s
+      retries: 10
+    depends_on:
+      storage:
+        condition: service_started
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      DATABASE_URL: postgres://video:${POSTGRES_PASSWORD:-video}@db:5432/video
+      S3_ENDPOINT: http://storage:8333
+      MAX_UPLOAD_MB: 200
+    stop_grace_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+      storage:
+        condition: service_started
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      target: worker
+    init: true
+    environment:
+      DATABASE_URL: postgres://video:${POSTGRES_PASSWORD:-video}@db:5432/video
+      S3_ENDPOINT: http://storage:8333
+      FFMPEG_THREADS: 2
+    # Other stacks share this machine, and a premiere should not starve the API: ffmpeg gets one core.
+    cpus: 1.0
+    mem_limit: 1g
+    stop_grace_period: 30s # a running job may finish; if it does not, its lease runs out and another worker repeats it
+    volumes:
+      - scratch:/tmp/video-work
+    depends_on:
+      db:
+        condition: service_healthy
+      storage:
+        condition: service_started
+    restart: unless-stopped
+
+  # Videos and jobs. The default password is for local trials only; the port is not published.
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: video
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-video}
+      POSTGRES_DB: video
+    volumes:
+      - rows:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U video -d video # TCP: during first start the setup server listens on the socket only
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  # S3-compatible object storage for uploads and HLS files, without accounts (local trials only).
+  storage:
+    image: chrislusf/seaweedfs:latest
+    command: server -dir=/data -s3
+    volumes:
+      - blobs:/data
+    restart: unless-stopped
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgres://video:${POSTGRES_PASSWORD:-video}@db:5432/video
+      S3_ENDPOINT: http://storage:8333
+    depends_on:
+      db:
+        condition: service_healthy
+      storage:
+        condition: service_started
+
+volumes:
+  rows:
+  blobs:
+  cache:
+  scratch:

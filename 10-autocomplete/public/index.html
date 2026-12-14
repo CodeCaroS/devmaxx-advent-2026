@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Suche</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Suche</h1>
+      <form id="form" role="search">
+        <label for="q">Suchbegriff</label>
+        <div class="row">
+          <div class="combo">
+            <input
+              id="q"
+              type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="list"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              maxlength="64"
+            />
+            <ul id="list" role="listbox" aria-label="Vorschläge" hidden></ul>
+          </div>
+          <button type="submit">Suchen</button>
+        </div>
+      </form>
+      <p id="status" role="status" class="visually-hidden"></p>
+      <p id="result"></p>
+      <p class="note">Demo: Die Seite zeigt nur Vorschläge. Die Suche selbst gibt es nicht; abgeschickte Begriffe fließen in die Vorschläge ein.</p>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
