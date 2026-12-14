@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; --bg: #fff; --fg: #1a1a1a; --muted: #555; --line: #888; }
+@media (prefers-color-scheme: dark) { :root { --bg: #121212; --fg: #eee; --muted: #aaa; --line: #777; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 1rem/1.5 system-ui, sans-serif; }
+main { max-width: 56rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
+video { width: 100%; max-height: 75vh; background: #000; }
+#state, #current { color: var(--muted); }
+select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); padding: .2rem .4rem; }
+:focus-visible { outline: 3px solid #4d90fe; outline-offset: 2px; }
