@@ -1,0 +1,16 @@
+{
+  "name": "notifications",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts api",
+    "test": "node --test test/*.test.ts",
+    "load": "node scripts/load.ts"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}
