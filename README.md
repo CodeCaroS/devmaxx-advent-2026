@@ -1,6 +1,6 @@
-# Projects
+# DevMaxx Advent 2026
 
-[![CI](https://github.com/CodeCaroS/projects/actions/workflows/ci.yml/badge.svg)](https://github.com/CodeCaroS/projects/actions/workflows/ci.yml)
+[![CI](https://github.com/CodeCaroS/devmaxx-advent-2026/actions/workflows/ci.yml/badge.svg)](https://github.com/CodeCaroS/devmaxx-advent-2026/actions/workflows/ci.yml)
 
 Eigene Umsetzungen zu den Themen des [DevMaxx-Adventskalenders](https://www.devmaxx.dev/advent).
 Hier liegt nur eigener Code, keine Quizfragen oder Antworten.
