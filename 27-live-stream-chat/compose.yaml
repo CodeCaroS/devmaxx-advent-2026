@@ -1,0 +1,55 @@
+name: advent27-live-stream-chat
+
+services:
+  lb:
+    image: nginx:stable-alpine
+    # The image allows 1024 connections per process. Every viewer needs two.
+    command: ["sh", "-c", "sed -i 's/worker_connections .*/worker_connections 20000;/' /etc/nginx/nginx.conf && exec nginx -g 'daemon off;'"]
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      REDIS_URL: redis://cache:6379
+      MOD_TOKEN: ${MOD_TOKEN:-local-trial-only}
+      SLOW_MODE_MS: ${SLOW_MODE_MS:-1000}
+    deploy:
+      replicas: ${APPS:-3}
+    stop_grace_period: 10s
+    depends_on:
+      cache:
+        condition: service_healthy
+    restart: unless-stopped
+
+  cache:
+    image: redis:8-alpine
+    command: redis-server --appendonly yes --appendfsync everysec --save "" --maxmemory 512mb --maxmemory-policy noeviction
+    volumes:
+      - log:/data
+    healthcheck:
+      test: redis-cli ping | grep -q PONG
+      interval: 2s
+      retries: 10
+    restart: unless-stopped
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      REDIS_URL: redis://cache:6379
+    depends_on:
+      cache:
+        condition: service_healthy
+
+volumes:
+  log:

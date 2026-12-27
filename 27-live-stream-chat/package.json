@@ -1,0 +1,17 @@
+{
+  "name": "live-stream-chat",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test test/*.test.ts",
+    "load": "node scripts/load.ts"
+  },
+  "dependencies": {
+    "redis": "^6.4.0",
+    "ws": "^8.23.2"
+  }
+}
