@@ -54,9 +54,10 @@ export async function processJob(deps: Deps, job: Job, signal: AbortSignal, dela
   const { db, storage, tool } = deps;
   const work = await mkdtemp(join(deps.scratch, `${job.videoId}-`));
   let published = false;
+  let unsure = false;
   try {
     const input = join(work, 'input');
-    await storage.getFile(UPLOADS, job.videoId, input);
+    await storage.getFile(UPLOADS, job.videoId, input, signal);
     const file = await open(input);
     const head = Buffer.alloc(16);
     await file.read(head, 0, 16, 0).finally(() => file.close());
@@ -69,10 +70,10 @@ export async function processJob(deps: Deps, job: Job, signal: AbortSignal, dela
     await mkdir(out);
     for (let i = 0; i < plan.rungs.length; i++) await mkdir(join(out, `v${i}`));
     const maxSeconds = Math.ceil(probe.durationSeconds) + 2;
-    const run = await tool('ffmpeg', transcodeArgs(plan, { path: input, demuxer, maxSeconds }, deps.threads), { cwd: out, timeoutMs: deps.transcodeTimeoutMs, signal });
+    const run = await tool('ffmpeg', transcodeArgs(plan, { path: input, demuxer, maxSeconds, video: probe.videoIndex }, deps.threads), { cwd: out, timeoutMs: deps.transcodeTimeoutMs, signal });
     if (run.code === null) throw new Rejected('Transcoding took longer than the time limit');
     if (run.code !== 0) throw new Rejected(`Transcoding failed: ${run.stderr.trim().split('\n').pop()}`);
-    const poster = await tool('ffmpeg', posterArgs({ path: input, demuxer }, Math.min(1, probe.durationSeconds / 2), join(out, 'poster.jpg')), { timeoutMs: 30_000, signal });
+    const poster = await tool('ffmpeg', posterArgs({ path: input, demuxer, video: probe.videoIndex }, Math.min(1, probe.durationSeconds / 2), join(out, 'poster.jpg')), { timeoutMs: 30_000, signal });
     if (poster.code !== 0) throw new Error(`Poster failed: ${poster.stderr.trim()}`);
 
     const files = (await readdir(out, { recursive: true })).map((f) => f.replaceAll('\\', '/')).filter((f) => /\.\w+$/.test(f));
@@ -85,9 +86,15 @@ export async function processJob(deps: Deps, job: Job, signal: AbortSignal, dela
     if (signal.aborted) return;
     await put('master.m3u8'); // the video exists for players from here on
 
-    const ready = await db.finish(job, { durationSeconds: probe.durationSeconds, renditions: plan.rungs.map(({ width, height, videoKbps }) => ({ width, height, videoKbps })) });
-    published = ready;
-    if (ready) for (let a = 1; a < job.attempt; a++) await storage.removePrefix(STREAMS, prefixOf({ ...job, attempt: a })).catch(() => {});
+    const result = { durationSeconds: probe.durationSeconds, renditions: plan.rungs.map(({ width, height, videoKbps }) => ({ width, height, videoKbps })) };
+    published = await db.finish(job, result).catch(async (error) => {
+      // No answer does not mean "not stored". From here on these files may belong to a video people are watching.
+      unsure = true;
+      const video = await db.find(job.videoId);
+      if (video?.status === 'ready' && video.readyAttempt === job.attempt) return true;
+      throw error;
+    });
+    if (published) for (let a = 1; a < job.attempt; a++) await storage.removePrefix(STREAMS, prefixOf({ ...job, attempt: a })).catch(() => {});
   } catch (error) {
     if (signal.aborted) return; // the lease is gone; the worker that took over decides what happens
     if (error instanceof Rejected) await db.fail(job, error.message);
@@ -95,7 +102,8 @@ export async function processJob(deps: Deps, job: Job, signal: AbortSignal, dela
     else await db.retryLater(job, delay(job.attempt), (error as Error).message);
     if (!(error instanceof Rejected)) console.error(`Job ${job.videoId} attempt ${job.attempt}:`, (error as Error).message);
   } finally {
-    if (!published) await storage.removePrefix(STREAMS, prefixOf(job)).catch(() => {});
+    // Unsure: a later attempt cleans up as soon as it has finished.
+    if (!published && !unsure) await storage.removePrefix(STREAMS, prefixOf(job)).catch(() => {});
     await rm(work, { recursive: true, force: true });
   }
 }

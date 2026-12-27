@@ -22,12 +22,13 @@ export const STREAMS = 'streams'; // finished HLS, read by the CDN
 export type Storage = {
   sink(bucket: string, key: string, type: string): Sink;
   putFile(bucket: string, key: string, path: string, type: string): Promise<void>;
-  getFile(bucket: string, key: string, path: string): Promise<void>;
+  /** Fails when the storage sends nothing for a while, and at once when `signal` fires. */
+  getFile(bucket: string, key: string, path: string, signal?: AbortSignal): Promise<void>;
   removePrefix(bucket: string, prefix: string): Promise<void>;
   remove(bucket: string, key: string): Promise<void>;
 };
 
-export async function connectStorage(endpoint: string): Promise<Storage> {
+export async function connectStorage(endpoint: string, stallMs = 30_000): Promise<Storage> {
   const s3 = new S3Client({
     endpoint,
     region: 'us-east-1',
@@ -74,9 +75,21 @@ export async function connectStorage(endpoint: string): Promise<Storage> {
     },
     // A segment is a few MB: read whole, so the SDK may retry the request.
     putFile: async (Bucket, Key, path, ContentType) => void (await s3.send(new PutObjectCommand({ Bucket, Key, Body: await readFile(path), ContentType }))),
-    async getFile(Bucket, Key, path) {
-      const reply = await s3.send(new GetObjectCommand({ Bucket, Key }));
-      await pipeline(reply.Body as NodeJS.ReadableStream, createWriteStream(path));
+    async getFile(Bucket, Key, path, signal) {
+      const reply = await s3.send(new GetObjectCommand({ Bucket, Key }), { abortSignal: signal });
+      // requestTimeout ends with the headers. A big file may take long, but it has to move.
+      const stalled = new AbortController();
+      const file = createWriteStream(path);
+      let written = -1;
+      const watch = setInterval(() => {
+        if (file.bytesWritten === written) stalled.abort(new Error('Storage stopped sending'));
+        written = file.bytesWritten;
+      }, stallMs);
+      try {
+        await pipeline(reply.Body as NodeJS.ReadableStream, file, { signal: signal ? AbortSignal.any([signal, stalled.signal]) : stalled.signal });
+      } finally {
+        clearInterval(watch);
+      }
     },
     async removePrefix(Bucket, Prefix) {
       for (let token: string | undefined; ; ) {

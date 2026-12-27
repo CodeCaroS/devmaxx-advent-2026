@@ -64,16 +64,17 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
   return {
     async create(id, title, sizeBytes) {
       const client = await pool.connect();
+      let broken: Error | undefined;
       try {
         await client.query('BEGIN');
         await client.query('INSERT INTO videos (id, title, size_bytes) VALUES ($1, $2, $3)', [id, title, sizeBytes]);
         await client.query('INSERT INTO jobs (video_id) VALUES ($1)', [id]);
         await client.query('COMMIT');
       } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
+        await client.query('ROLLBACK').catch((e) => (broken = e));
         throw error;
       } finally {
-        client.release();
+        client.release(broken); // its transaction may still be open: throw it away
       }
     },
     async find(id) {
@@ -110,6 +111,7 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
     },
     async finish(job, ready) {
       const client = await pool.connect();
+      let broken: Error | undefined;
       try {
         await client.query('BEGIN');
         const done = await client.query(`UPDATE jobs SET state = 'done', lease_until = NULL WHERE ${mine}`, [job.videoId, job.attempt]);
@@ -124,10 +126,10 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
         await client.query('COMMIT');
         return true;
       } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
+        await client.query('ROLLBACK').catch((e) => (broken = e));
         throw error;
       } finally {
-        client.release();
+        client.release(broken); // its transaction may still be open: throw it away
       }
     },
     async retryLater(job, delayMs, error) {
@@ -139,6 +141,7 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
     },
     async fail(job, reason) {
       const client = await pool.connect();
+      let broken: Error | undefined;
       try {
         await client.query('BEGIN');
         const done = await client.query(`UPDATE jobs SET state = 'failed', lease_until = NULL, last_error = $3 WHERE ${mine}`, [job.videoId, job.attempt, reason]);
@@ -146,10 +149,10 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
         await client.query('COMMIT');
         return done.rowCount === 1;
       } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
+        await client.query('ROLLBACK').catch((e) => (broken = e));
         throw error;
       } finally {
-        client.release();
+        client.release(broken); // its transaction may still be open: throw it away
       }
     },
     close: () => pool.end(),

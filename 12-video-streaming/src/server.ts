@@ -104,8 +104,11 @@ export function createApp({ db, storage, maxBytes, partBytes, maxUploads, newId:
       try {
         await db.create(id, title, size);
       } catch (error) {
-        await storage.remove(UPLOADS, id).catch(() => {});
-        throw error;
+        // The answer of the database can get lost after it stored the video. Ask before throwing the upload away,
+        // and keep it if there is no answer again: an unused file is cheaper than a video without its source.
+        const video = await db.find(id).catch(() => undefined);
+        if (video === null) await storage.remove(UPLOADS, id).catch(() => {});
+        if (!video) throw error;
       }
       json(res, 202, { id, status: 'processing', statusUrl: `/api/videos/${id}`, watchUrl: `/watch/${id}` });
     } catch (error) {

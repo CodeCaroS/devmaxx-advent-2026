@@ -34,10 +34,10 @@ export function planLadder(width: number, height: number, hasAudio: boolean): Pl
  * same timestamps in every rung and every segment starts on one. Output goes to <cwd>/v0, v1, ... and master.m3u8.
  * fMP4 segments (CMAF): smaller than MPEG-TS, one init file per rung, and hls.js and Safari both read them.
  */
-export function transcodeArgs(plan: Plan, input: { path: string; demuxer: string; maxSeconds: number }, threads: number): string[] {
+export function transcodeArgs(plan: Plan, input: { path: string; demuxer: string; maxSeconds: number; video: number }, threads: number): string[] {
   const n = plan.rungs.length;
   const graph =
-    `[0:v:0]split=${n}${plan.rungs.map((_, i) => `[s${i}]`).join('')};` +
+    `[0:${input.video}]split=${n}${plan.rungs.map((_, i) => `[s${i}]`).join('')};` +
     plan.rungs.map((r, i) => `[s${i}]scale=${r.width}:${r.height}:flags=bicubic,setsar=1[v${i}]`).join(';');
   const args = [
     '-nostdin', '-hide_banner', '-loglevel', 'error',
@@ -67,11 +67,11 @@ export function transcodeArgs(plan: Plan, input: { path: string; demuxer: string
   return args;
 }
 
-export function posterArgs(input: { path: string; demuxer: string }, atSeconds: number, out: string): string[] {
+export function posterArgs(input: { path: string; demuxer: string; video: number }, atSeconds: number, out: string): string[] {
   return [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file',
     '-ss', atSeconds.toFixed(2), '-f', input.demuxer, '-i', input.path,
-    '-frames:v', '1', '-vf', "scale=w='min(480,iw)':h='min(480,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+    '-map', `0:${input.video}`, '-frames:v', '1', '-vf', "scale=w='min(480,iw)':h='min(480,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
     '-q:v', '4', '-y', out,
   ];
 }
