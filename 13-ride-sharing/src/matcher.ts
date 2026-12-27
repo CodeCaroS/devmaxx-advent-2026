@@ -7,7 +7,7 @@ export interface MatcherConfig {
   retryMs: number; // wait before searching again when nobody was free
   leaseMs: number; // a ride whose handler died is picked up again after this
   requestTtlMs: number; // a request nobody could serve is cancelled after this
-  candidates: number;
+  candidates: number; // how many of the nearest are looked at first; more follow if none of them is free
 }
 
 export interface MatcherDeps {
@@ -17,6 +17,25 @@ export interface MatcherDeps {
   config: MatcherConfig;
   now?: () => number;
 }
+
+/**
+ * Free drivers, nearest first. In a rush the nearest ones all have a ride already, so it keeps asking for more
+ * until somebody is free or the radius is empty. `skip` drivers are left out; the caller may add to it between two radii.
+ */
+export async function* nearestFree(geo: Geo, rides: Pick<Rides, 'busy'>, lat: number, lon: number, radiusM: number, step: number, skip: ReadonlySet<string> = new Set()) {
+  const seen = new Set(skip);
+  for (let limit = step; ; limit = Math.min(limit * 4, MAX_LOOKED_AT)) {
+    const found = await geo.search(lat, lon, radiusM, limit);
+    const fresh = found.filter((d) => !seen.has(d.id));
+    const busy = fresh.length ? await rides.busy(fresh.map((d) => d.id)) : new Set<string>();
+    for (const driver of fresh) {
+      seen.add(driver.id);
+      if (!busy.has(driver.id)) yield driver;
+    }
+    if (found.length < limit || limit >= MAX_LOOKED_AT) return;
+  }
+}
+const MAX_LOOKED_AT = 2560;
 
 /**
  * Matching is a loop over database rows, not a task living in one process. Every replica calls tick();
@@ -39,14 +58,14 @@ export function createMatcher({ rides, geo, claims, config, now = Date.now }: Ma
       await rides.move(ride.id, 'cancel', undefined, 'no_driver');
       return;
     }
-    const declined = await rides.declined(ride.id);
+    const skip = await rides.declined(ride.id);
     for (const radius of config.radiiM) {
-      const found = (await geo.search(ride.lat, ride.lon, radius, config.candidates)).filter((d) => !declined.has(d.id));
-      const busy = await rides.busy(found.map((d) => d.id));
-      for (const { id: driver } of found) {
-        if (busy.has(driver)) continue;
+      for await (const { id: driver } of nearestFree(geo, rides, ride.lat, ride.lon, radius, config.candidates, skip)) {
         // One offer per driver: whoever sets the claim first owns this driver until it expires or is released.
-        if (!(await claims.claim(driver, ride.id, config.offerMs))) continue;
+        if (!(await claims.claim(driver, ride.id, config.offerMs))) {
+          skip.add(driver); // no need to ask again in the next radius
+          continue;
+        }
         if (await rides.offer(ride.id, driver, config.offerMs)) {
           stats.offers++;
         } else {
