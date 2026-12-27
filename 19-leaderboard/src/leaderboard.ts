@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Board } from './board.ts';
+import type { Board, Lock } from './board.ts';
 import { HttpError } from './http.ts';
 import type { Store } from './store.ts';
 
@@ -10,26 +10,35 @@ export function createLeaderboard(store: Store, board: Board, { seasonSeconds, p
    * Brings Redis up to date from Postgres. This one function covers a lost update, an outage of Redis and an
    * empty Redis: the marker says how far back to look, and no marker means from the beginning.
    */
-  async function sync(season: number, current: number) {
+  async function sync(season: number, current: number, lock: Lock) {
     const since = await board.synced(season);
     const until = await store.now(); // before reading: what is written meanwhile belongs to the next round
-    for (let after = ''; ; ) {
-      const entries = await store.changedSince(season, since, after, page);
-      await board.put(season, entries);
-      if (entries.length < page) break;
-      after = entries.at(-1)!.player;
+    try {
+      for (let after = ''; ; ) {
+        const entries = await store.changedSince(season, since, after, page);
+        if (!(await lock.extend())) throw new Error('Redis was emptied meanwhile');
+        await board.put(season, entries);
+        if (entries.length < page) break;
+        after = entries.at(-1)!.player;
+      }
+      // A finished season is only a visitor in Redis and may leave after an hour.
+      if (!(await board.setSynced(season, lock.token, until, season === current ? Math.ceil(seasonSeconds) + DAY : 3600))) throw new Error('Redis was emptied meanwhile');
+    } catch (error) {
+      // Half a board without marker would never be shown, but it would stay and take up memory.
+      if (!since) await board.discard(season, lock.token).catch(() => {});
+      throw error;
     }
-    // A finished season is only a visitor in Redis and may leave after an hour.
-    await board.setSynced(season, until, season === current ? Math.ceil(seasonSeconds) + DAY : 3600);
   }
 
   /** Never shows half a ranking: without the marker the board is built first. */
   async function ensure(season: number, current: number, waitMs = 2000) {
     for (const end = Date.now() + waitMs; !(await board.synced(season)); ) {
-      const unlock = await board.lock(season, 60_000);
-      if (unlock) {
-        const work = sync(season, current).finally(unlock);
-        work.catch((error) => console.error('Rebuild failed:', error.message));
+      const lock = await board.lock(season, 60_000);
+      if (lock) {
+        const work = sync(season, current, lock).catch(async (error) => {
+          console.error('Rebuild failed:', error.message);
+          await sleep(50);
+        }).finally(() => lock.release().catch(() => {})); // else it runs out by itself
         await Promise.race([work, sleep(waitMs)]);
       } else await sleep(50);
       if (Date.now() > end && !(await board.synced(season))) throw new HttpError(503, 'The ranking is being rebuilt, try again shortly');
@@ -42,6 +51,15 @@ export function createLeaderboard(store: Store, board: Board, { seasonSeconds, p
     if (season > current) throw new HttpError(404, 'This season has not started');
     await ensure(season, current);
     return season;
+  }
+
+  async function update(current: number) {
+    // The season before too: its last scores may have missed Redis just before the change.
+    const seasons = (await board.synced(current - 1)) ? [current, current - 1] : [current];
+    for (const season of seasons) {
+      const lock = await board.lock(season, 60_000);
+      if (lock) await sync(season, current, lock).finally(() => lock.release().catch(() => {}));
+    }
   }
 
   return {
@@ -64,11 +82,12 @@ export function createLeaderboard(store: Store, board: Board, { seasonSeconds, p
     /** Runs every second. */
     async tick() {
       const current = await store.season();
-      // The season before too: its last scores may have missed Redis just before the change.
-      const seasons = (await board.synced(current - 1)) ? [current, current - 1] : [current];
-      for (const season of seasons) {
-        const unlock = await board.lock(season, 60_000);
-        if (unlock) await sync(season, current).finally(unlock);
+      try {
+        await update(current);
+      } catch (error) {
+        // Redis refuses to grow. Old seasons can be rebuilt when somebody asks again, the next round then has room.
+        if ((error as Error).message.includes('OOM')) await board.dropOthers(current);
+        throw error;
       }
     },
   };
