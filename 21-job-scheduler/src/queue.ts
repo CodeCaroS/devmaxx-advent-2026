@@ -66,14 +66,17 @@ export function createQueue(db: Database) {
     async retryDead(id: string) {
       return (await db.query(`UPDATE jobs SET status = 'queued', run_at = now(), max_attempts = attempt + 5 WHERE id = $1 AND status = 'dead'`, [id])).rowCount === 1;
     },
+    /** The same schedule again (every start of an app does that) changes nothing: a run that is due stays due. */
     async setSchedule(s: { name: string; cron: string; zone: string; handler: string; payload: object }, now = Date.now()) {
       const next = nextRun(parseCron(s.cron), s.zone, now);
       if (next === null) throw new Error('This schedule never runs');
-      await db.query(
-        `INSERT INTO schedules VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (name) DO UPDATE SET cron = $2, zone = $3, handler = $4, payload = $5, next_at = $6`,
+      const { rows } = await db.query(
+        `INSERT INTO schedules VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (name) DO UPDATE SET cron = $2, zone = $3, handler = $4, payload = $5,
+           next_at = CASE WHEN schedules.cron = $2 AND schedules.zone = $3 THEN schedules.next_at ELSE $6 END
+         RETURNING next_at`,
         [s.name, s.cron, s.zone, s.handler, JSON.stringify(s.payload), new Date(next)],
       );
-      return new Date(next);
+      return rows[0].next_at as Date;
     },
     removeSchedule: async (name: string) => (await db.query('DELETE FROM schedules WHERE name = $1', [name])).rowCount === 1,
     schedules: async () => (await db.query('SELECT name, cron, zone, handler, payload, next_at AS "nextAt" FROM schedules ORDER BY next_at')).rows,

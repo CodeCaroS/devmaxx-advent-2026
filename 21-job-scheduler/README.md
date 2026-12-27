@@ -66,10 +66,11 @@ Zum Ausprobieren gibt es die Jobs `email`, `webhook` (scheitert auf Wunsch: `{"f
 - **Postgres als Warteschlange.** Job anlegen und nächsten Termin weiterstellen passieren in einer Transaktion. Mit einem zweiten System müsste man beides von Hand zusammenhalten.
 - **Kein Anführer.** Jeder Worker plant, rettet und arbeitet. Die Zeilensperren sorgen dafür, dass sie sich nicht in die Quere kommen, und es gibt niemanden, dessen Ausfall alle aufhält.
 - **Frist statt Vertrauen.** Ein Job gehört einem Worker für 10 Sekunden, der Herzschlag verlängert alle gut 3 Sekunden. Stirbt der Worker, ist der Job nach spätestens etwa 11 Sekunden wieder frei.
-- **Der Versuch ist die Schranke.** Fertig melden darf nur, wer den aktuellen Versuch hält. Ein Worker, der nach einer langen Pause aufwacht, kann den neuen nicht überstimmen. Außerdem bekommt sein Job ein Abbruchsignal.
+- **Der Versuch ist die Schranke.** Fertig melden darf nur, wer den aktuellen Versuch hält. Ein Worker, der nach einer langen Pause aufwacht, kann den neuen nicht überstimmen. Außerdem bekommt sein Job ein Abbruchsignal, auch dann, wenn die Datenbank nicht antwortet und die Frist abläuft.
 - **Mindestens einmal, mit Schlüssel.** „Genau einmal“ kann kein Scheduler versprechen: Der Worker kann nach dem Versand und vor der Meldung sterben. Deshalb bekommt jeder Versuch denselben Schlüssel, und der Empfänger erkennt die Wiederholung.
 - **Wer scheitert, wartet länger:** 1, 2, 4 Sekunden und so weiter, mit Zufall, höchstens eine Stunde. Nach fünf Versuchen ist der Job „tot“ und wartet auf einen Menschen. Das gilt auch für Jobs, die ihren Worker jedes Mal umbringen.
 - **Zeitumstellung:** Eine Uhrzeit, die es im Frühjahr nicht gibt, läuft direkt nach der Lücke. Eine, die es im Herbst zweimal gibt, läuft einmal. Stündliche Jobs merken nichts davon.
+- **Denselben Termin noch einmal anzulegen ist ungefährlich.** Apps tun das oft bei jedem Start. Nur eine andere Zeit oder Zeitzone berechnet den nächsten Lauf neu.
 - **Nach langem Stillstand läuft ein Termin einmal**, nicht für jede verpasste Minute.
 
 ## Messung

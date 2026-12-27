@@ -13,8 +13,13 @@ export type Handler = (payload: Record<string, unknown>, context: Context) => Pr
 export const backoffMs = (attempt: number, random = Math.random) => Math.min(3_600_000, 1000 * 2 ** (attempt - 1)) * (0.5 + random() / 2);
 
 export function createWorker(queue: Pick<Queue, 'claim' | 'heartbeat' | 'done' | 'failed'>, handlers: Record<string, Handler>, o: { name: string; concurrency: number; leaseMs: number }) {
-  const running = new Map<string, { job: Job; abort: AbortController; end: Promise<void> }>();
+  const running = new Map<string, { job: Job; abort: AbortController; end: Promise<void>; expiry: NodeJS.Timeout }>();
   let onFree = () => {};
+
+  // Without an answer from the database nobody else says that the lease is over. asked is the moment before the
+  // question, so this fires before anybody else can have the job.
+  const expire = (abort: AbortController, asked: number) =>
+    setTimeout(() => abort.abort(new Error('Lease ran out')), asked + o.leaseMs - performance.now());
 
   async function run(job: Job, abort: AbortController) {
     try {
@@ -35,15 +40,19 @@ export function createWorker(queue: Pick<Queue, 'claim' | 'heartbeat' | 'done' |
     async claim() {
       const free = o.concurrency - running.size;
       if (free <= 0) return false;
+      const asked = performance.now();
       const jobs = await queue.claim(o.name, free, o.leaseMs);
       for (const job of jobs) {
         const abort = new AbortController();
         // If even noting the result fails (database away), the lease runs out and the job is done again.
         const end = run(job, abort).catch((error) => console.error(`Job ${job.id}:`, error.message)).finally(() => {
-          running.delete(job.id);
+          clearTimeout(entry.expiry);
+          // After a lost lease this worker may already have the same job again.
+          if (running.get(job.id) === entry) running.delete(job.id);
           onFree();
         });
-        running.set(job.id, { job, abort, end });
+        const entry = { job, abort, end, expiry: expire(abort, asked) };
+        running.set(job.id, entry);
       }
       return jobs.length === free && running.size < o.concurrency;
     },
@@ -51,8 +60,14 @@ export function createWorker(queue: Pick<Queue, 'claim' | 'heartbeat' | 'done' |
     async heartbeat() {
       const mine = [...running.values()];
       if (!mine.length) return;
+      const asked = performance.now();
       const kept = await queue.heartbeat(mine.map((r) => r.job), o.leaseMs);
-      for (const r of mine) if (!kept.has(r.job.id) && running.get(r.job.id) === r) r.abort.abort(new Error('Lease lost'));
+      for (const r of mine) {
+        if (running.get(r.job.id) !== r) continue;
+        clearTimeout(r.expiry);
+        if (kept.has(r.job.id)) r.expiry = expire(r.abort, asked);
+        else r.abort.abort(new Error('Lease lost'));
+      }
     },
     idle: async () => void (await Promise.all([...running.values()].map((r) => r.end))),
   };
