@@ -7,6 +7,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import type { Readable } from 'node:stream';
 import pg from 'pg';
 import type { Blobs, Rows } from './pastes.ts';
 
@@ -45,7 +46,7 @@ export async function connectRows(url: string): Promise<Rows & { close(): Promis
   };
 }
 
-export async function connectBlobs(endpoint: string, bucket: string): Promise<Blobs> {
+export async function connectBlobs(endpoint: string, bucket: string, bodyTimeoutMs = 3000): Promise<Blobs> {
   const s3 = new S3Client({
     endpoint,
     region: 'us-east-1',
@@ -84,7 +85,15 @@ export async function connectBlobs(endpoint: string, bucket: string): Promise<Bl
     async get(key) {
       try {
         const reply = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-        return Buffer.from(await reply.Body!.transformToByteArray());
+        // requestTimeout only covers the wait for the headers. Storage that stops in the middle of the text would
+        // hold up this reader and everybody who waits for the same paste.
+        const body = reply.Body as NonNullable<typeof reply.Body> & Readable;
+        const timer = setTimeout(() => body.destroy(new Error('Storage stopped sending')), bodyTimeoutMs);
+        try {
+          return Buffer.from(await body.transformToByteArray());
+        } finally {
+          clearTimeout(timer);
+        }
       } catch (error) {
         if (error instanceof NoSuchKey || (error as { name?: string }).name === 'NoSuchKey') return null;
         throw error;
