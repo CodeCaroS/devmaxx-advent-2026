@@ -1,0 +1,81 @@
+name: advent15-payments
+
+services:
+  lb:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/app
+      PROVIDER_URL: http://provider:4000
+      WEBHOOK_SECRET: local-trial-only
+      PROVIDER_TIMEOUT_MS: ${PROVIDER_TIMEOUT_MS:-1000}
+    deploy:
+      replicas: ${APPS:-3}
+    stop_grace_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+      provider:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Fake card provider. It misbehaves on purpose: some answers get lost after the card was charged.
+  # Published on localhost only so that the load script can read its report.
+  provider:
+    build: .
+    init: true
+    command: ["node", "src/provider.ts"]
+    ports:
+      - "127.0.0.1:${PROVIDER_PORT:-8215}:4000"
+    environment:
+      PORT: 4000
+      LATENCY_MS: ${LATENCY_MS:-60}
+      ERROR_RATE: ${ERROR_RATE:-0.05}
+      LOST_RATE: ${LOST_RATE:-0.05}
+      WEBHOOK_URL: http://app:3000/webhooks/provider
+      WEBHOOK_SECRET: local-trial-only
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 10
+    restart: unless-stopped
+
+  # Credentials are for local trials only; nothing is published outside Docker.
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U app -d app # TCP: during first start the setup server listens on the socket only
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  data:
