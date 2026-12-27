@@ -23,6 +23,10 @@ export type Database = {
   feedFromDb(user: number, before: number | null, n: number): Promise<Post[]>;
   /** Claims one job with FOR UPDATE SKIP LOCKED, runs `work` for one follower batch, advances the job. False if idle. */
   runFanoutBatch(size: number, work: (batch: FanoutBatch) => Promise<void>): Promise<boolean>;
+  /** Remembers that a new follower did not get the first posts because the cache failed. */
+  oweBackfill(follower: number, followee: number): Promise<void>;
+  /** Makes up for one of them. False if none is due. */
+  runBackfill(work: (follower: number, followee: number) => Promise<void>): Promise<boolean>;
 };
 
 export type Cache = {
@@ -93,6 +97,11 @@ export function createFeed({ db, cache, timelineCap = 800, authorCap = 100, batc
     await action.catch(() => stats.cacheErrors++);
   }
 
+  /** Gives a new follower a few posts to start with. */
+  async function backfill(follower: number, followee: number) {
+    await cache.write([timelineKey(follower)], await db.authorIds(followee, 20), timelineCap, false);
+  }
+
   return {
     stats,
 
@@ -114,8 +123,11 @@ export function createFeed({ db, cache, timelineCap = 800, authorCap = 100, batc
     async follow(follower: number, followee: number) {
       const result = await db.follow(follower, followee);
       if (result && !result.celebrity) {
-        // Give the new follower a few posts to start with. A celebrity needs nothing: it is merged on read.
-        await bestEffort(db.authorIds(followee, 20).then((ids) => cache.write([timelineKey(follower)], ids, timelineCap, false)));
+        // A celebrity needs nothing: it is merged on read.
+        await backfill(follower, followee).catch(async () => {
+          stats.cacheErrors++;
+          await db.oweBackfill(follower, followee); // a worker does it later, or a complete timeline would miss these posts for good
+        });
       }
       return result !== null;
     },
@@ -138,9 +150,9 @@ export function createFeed({ db, cache, timelineCap = 800, authorCap = 100, batc
       return fromDb(user, before, limit);
     },
 
-    /** One follower batch of one job. False if no job is waiting. */
-    work(): Promise<boolean> {
-      return db.runFanoutBatch(batchSize, async ({ postId, author, followers }) => {
+    /** One follower batch of one job, or one owed backfill. False if nothing is waiting. */
+    async work(): Promise<boolean> {
+      const worked = await db.runFanoutBatch(batchSize, async ({ postId, author, followers }) => {
         stats.fanoutBatches++;
         // Repeated on every batch on purpose: cheap, and it covers a crash right after the post was stored.
         await cache.write([authorKey(author)], [postId], authorCap, false);
@@ -150,6 +162,7 @@ export function createFeed({ db, cache, timelineCap = 800, authorCap = 100, batc
           stats.pushedTimelines += followers.length;
         }
       });
+      return worked || db.runBackfill(backfill);
     },
   };
 }

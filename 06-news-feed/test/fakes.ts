@@ -6,6 +6,7 @@ export function fakes(threshold = 1000) {
   const follows = new Set<string>();
   const accounts = new Map<number, { count: number; celebrity: boolean }>();
   const jobs = new Map<number, { author: number; push: boolean; next: number; locked: boolean }>();
+  const owed = new Map<string, [number, number]>();
   const calls = { hydrate: 0, feedFromDb: 0, timelineIds: 0 };
   const isFollowing = (f: number, a: number) => follows.has(`${f}:${a}`);
   const followersOf = (a: number) => [...follows].map((k) => k.split(':').map(Number)).filter(([, x]) => x === a).map(([f]) => f).sort((x, y) => x - y);
@@ -54,6 +55,13 @@ export function fakes(threshold = 1000) {
     feedFromDb: async (u, before, n) => {
       calls.feedFromDb++;
       return newestFirst(posts.filter((p) => !p.deleted && (before === null || p.id < before) && (p.author === u || isFollowing(u, p.author)))).slice(0, n);
+    },
+    oweBackfill: async (f, a) => void owed.set(`${f}:${a}`, [f, a]),
+    runBackfill: async (work) => {
+      const [key, pair] = [...owed][0] ?? [];
+      if (!key || !pair) return false;
+      await work(...pair);
+      return owed.delete(key);
     },
     runFanoutBatch: async (size, work) => {
       const [id, job] = [...jobs].sort(([a], [b]) => a - b).find(([, j]) => !j.locked) ?? [];

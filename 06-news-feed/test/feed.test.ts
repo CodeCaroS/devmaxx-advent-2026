@@ -177,3 +177,16 @@ test('the database path pages with the same cursor', async () => {
   assert.deepEqual([...ids(a), ...ids(b)], [5, 4, 3, 2, 1]);
   assert.equal(b.nextCursor, null);
 });
+
+test('following while the cache is down: the first posts are added later, also to a timeline that counts as complete', async () => {
+  const { make, control, drain } = fakes();
+  const feed = make();
+  const post = await feed.post(2, 'older than the follow');
+  await drain(feed);
+  assert.deepEqual((await feed.read(1, null, 10)).items, [], 'built and empty');
+  control.down = true;
+  assert.equal(await feed.follow(1, 2), true);
+  control.down = false;
+  await drain(feed);
+  assert.deepEqual((await feed.read(1, null, 10)).items.map((p) => p.id), [post.id]);
+});
