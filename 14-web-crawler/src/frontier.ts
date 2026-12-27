@@ -59,6 +59,8 @@ export type FrontierOptions = { leaseS: number; pageBudget: number };
 export async function connectFrontier(databaseUrl: string, o: FrontierOptions) {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 10, connectionTimeoutMillis: 2000, query_timeout: 5000 });
   pool.on('error', (error) => console.error('Database connection lost:', error.message));
+  // The pool does not listen while a connection is in use. Without this, losing it in a transaction would end the process.
+  pool.on('connect', (client) => client.on('error', () => {}));
   // Several workers start at once; the advisory lock lets them create the tables one after the other.
   await pool.query(`SELECT pg_advisory_xact_lock(hashtext('crawler schema'));
   CREATE TABLE IF NOT EXISTS hosts (

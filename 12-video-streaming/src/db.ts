@@ -55,6 +55,8 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
   // Same limits as in the other projects: a frozen database answers with an error, it does not hang a request.
   const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 2000, query_timeout: 5000 });
   pool.on('error', (error) => console.error('Database connection lost:', error.message));
+  // The pool does not listen while a connection is in use. Without this, losing it in a transaction would end the process.
+  pool.on('connect', (client) => client.on('error', () => {}));
   await pool.query(SCHEMA); // one string = one transaction, so the advisory lock serialises replicas
   // Every state change names the attempt it belongs to. A worker that lost its lease and wakes up later
   // matches no row, so it cannot overwrite what the worker that took over did.
