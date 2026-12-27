@@ -11,6 +11,7 @@ export interface Point {
 export const RAW_DAYS = 7;
 const NAME = /^[\w.:-]{1,100}$/;
 const DAY = 86_400_000;
+const MAX_VALUE = 1e100; // far beyond anything measured, and far from where a sum over a minute would overflow in Postgres
 
 /** Checks one agent report. Everything that gets past here must be storable, or it would block the pipeline forever. */
 export function parseReport(body: Record<string, unknown>, now: number): Point[] {
@@ -21,7 +22,7 @@ export function parseReport(body: Record<string, unknown>, now: number): Point[]
     need(p && typeof p === 'object', `points[${i}] must be an object`);
     const { metric, ts, value } = p as Record<string, unknown>;
     need(typeof metric === 'string' && NAME.test(metric), `points[${i}].metric invalid`);
-    need(typeof value === 'number' && Number.isFinite(value), `points[${i}].value must be a finite number`);
+    need(typeof value === 'number' && Math.abs(value) <= MAX_VALUE, `points[${i}].value must be a number up to ${MAX_VALUE}`);
     need(Number.isSafeInteger(ts), `points[${i}].ts must be Unix milliseconds`);
     // Older than the raw data we keep: a repeated point could no longer be recognised and would count twice.
     need((ts as number) > now - RAW_DAYS * DAY && (ts as number) < now + 600_000, `points[${i}].ts must be within the last ${RAW_DAYS} days`);
