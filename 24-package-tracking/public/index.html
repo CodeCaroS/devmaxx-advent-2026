@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wo ist mein Paket?</title>
+    <script type="module" src="/page.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Wo ist mein Paket?</h1>
+      <form>
+        <label>Paketnummer <input name="package" required pattern="[\w\-]{4,40}" autocomplete="off" /></label>
+        <button>Suchen</button>
+      </form>
+      <p id="status" role="status"></p>
+      <ol id="history"></ol>
+      <p id="checked"></p>
+    </main>
+  </body>
+</html>
