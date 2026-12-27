@@ -15,7 +15,7 @@ if redis.call('SISMEMBER', KEYS[2], ARGV[1]) == 1 then return 'banned' end
 local known = redis.call('GET', KEYS[3])
 if known then return known end
 local id = redis.call('XADD', KEYS[1], 'MAXLEN', '~', ARGV[3], '*', 'user', ARGV[1], 'text', ARGV[2])
-redis.call('SET', KEYS[3], id, 'EX', 300)
+redis.call('SET', KEYS[3], id, 'EX', 3600)
 redis.call('EXPIRE', KEYS[1], 86400)
 return id`;
 const send = defineScript({
@@ -39,7 +39,7 @@ export async function openLog(url: string, { keep = 20_000 } = {}) {
   const reader = make(); // waits for news most of the time, which would hold up everything else
   await Promise.all([client.connect(), reader.connect()]);
   return {
-    /** Returns the position, or 'banned'. The same key again returns the first position. */
+    /** Returns the position, or 'banned'. The same key again within an hour returns the first position. */
     send: (room: string, user: string, text: string, key: string) => client.send([stream(room), banned(room), `{${room}}:sent:${user}:${key}`], [user, text, String(keep)]) as unknown as Promise<string>,
     async remove(room: string, id: string) {
       await client.xAdd(stream(room), '*', { removed: id });
@@ -54,7 +54,9 @@ export async function openLog(url: string, { keep = 20_000 } = {}) {
     async reaches(room: string, id: string) {
       if (!(await client.exists(stream(room)))) return true;
       const info = (await client.xInfoStream(stream(room))) as any;
-      return info['entries-added'] === info.length || (info['first-entry'] && !isAfter(info['first-entry'].id, id));
+      if (info['first-entry'] && !isAfter(info['first-entry'].id, id)) return true;
+      // Nothing was cut off here. But a real position older than the first entry comes from a log that has expired since.
+      return id === START && info['entries-added'] === info.length;
     },
     /** Waits up to ms for news in any of the rooms. */
     async news(positions: Map<string, string>, ms: number): Promise<Map<string, Event[]>> {

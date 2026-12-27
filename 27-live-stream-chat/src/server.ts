@@ -41,7 +41,8 @@ export function createApp({ hub, log, modToken, slowModeMs = 1000, maxBacklog = 
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => {});
     const refuse = (status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
-    const url = new URL(req.url ?? '/', 'http://local');
+    const url = URL.parse(req.url ?? '/', 'http://local'); // new URL would throw for "//", and nobody catches that here
+    if (!url) return refuse('400 Bad Request');
     const [room, user, after] = ['room', 'user', 'after'].map((name) => url.searchParams.get(name));
     const { origin, host } = req.headers;
     // Browsers send Origin. Another website must not chat in the name of its visitors.
@@ -103,5 +104,10 @@ export function createApp({ hub, log, modToken, slowModeMs = 1000, maxBacklog = 
     }
   }, 20_000);
   server.on('close', () => clearInterval(heartbeat));
-  return { server, closeSockets: () => alive.forEach((_, ws) => ws.close(1001, 'Server stopping')) };
+  /** Says goodbye. Whoever does not answer, like a phone without a network, is cut off so that it cannot hold up the stop. */
+  function closeSockets(graceMs = 2000) {
+    for (const ws of alive.keys()) ws.close(1001, 'Server stopping');
+    setTimeout(() => alive.forEach((_, ws) => ws.terminate()), graceMs).unref();
+  }
+  return { server, closeSockets };
 }

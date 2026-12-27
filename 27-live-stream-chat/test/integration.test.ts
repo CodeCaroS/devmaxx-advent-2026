@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { createClient } from 'redis';
 import WebSocket from 'ws';
@@ -37,7 +37,7 @@ async function gateway(t: TestContext, { keep = 1000, logKeep = 20_000, slowMode
   t.after(stop);
   const mod = (method: string, path: string, body?: object, token = 'secret') =>
     fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => r.status);
-  return { port, log, hub, stop, mod };
+  return { port, server, closeSockets, log, hub, stop, mod };
 }
 type Gateway = Awaited<ReturnType<typeof gateway>>;
 
@@ -226,4 +226,49 @@ test('the log loses its connection: viewers stay and get everything afterwards',
     return p.texts().length > 0;
   });
   assert.deepEqual(p.texts(), ['still here']);
+});
+
+test('a broken request line ends one connection, not the server', options, async (t) => {
+  const g = await gateway(t);
+  const socket = connect(g.port, '127.0.0.1');
+  socket.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n');
+  const [data] = await once(socket, 'data');
+  assert.match(data.toString(), /^HTTP\/1\.1 400/);
+  await viewer(t, newRoom()).connect(g);
+});
+
+test('stopping does not wait for a viewer that no longer answers', options, async (t) => {
+  const g = await gateway(t);
+  const p = viewer(t, newRoom());
+  await p.connect(g);
+  p.socket!.pause(); // never reads the goodbye
+  const closed = once(g.server, 'close');
+  g.server.close();
+  g.closeSockets(200);
+  await closed;
+});
+
+test('the log expired and began again while somebody was away: something may be missing', options, async (t) => {
+  const g = await gateway(t);
+  const room = newRoom();
+  const p = viewer(t, room);
+  await p.connect(g);
+  await g.log.send(room, 'x', 'before', 'k-before');
+  await until(() => p.events.length === 1);
+  await p.drop();
+  await until(() => g.hub.rooms() === 0);
+  const admin = createClient({ url });
+  await admin.connect();
+  await admin.del(`{${room}}:chat`);
+  admin.destroy();
+  await sleep(5);
+  await g.log.send(room, 'x', 'after', 'k-after');
+  assert.equal(await g.log.reaches(room, p.position!), false);
+  await p.connect(g);
+  assert.deepEqual([p.texts(), p.missed], [['before', 'after'], true]);
+  const early = viewer(t, newRoom());
+  await early.connect(g); // position 0-0: was there from the start, misses nothing
+  await early.drop();
+  await early.connect(g);
+  assert.equal(early.missed, false);
 });
