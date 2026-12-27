@@ -195,3 +195,28 @@ test('frequency cap holds inside one batch: four marketing jobs for one user, ca
   assert.equal(rows.filter((r) => r.state === 'sent').length, 2);
   assert.equal(rows.filter((r) => r.state === 'pending' && r.runAt === s.now() + 24 * 3600_000).length, 2, 'the others wait for the window');
 });
+
+test('the rate limit is the bottleneck: marketing still gets its share', async () => {
+  const s = setup({ tokens: 0 });
+  for (let i = 0; i < 100; i++) s.add('urgent', {}, s.now());
+  for (let i = 0; i < 100; i++) s.add('marketing', {}, s.now());
+  for (let round = 0; round < 50; round++) {
+    s.state.tokens += 1; // far fewer than the 4 free slots
+    await s.run();
+  }
+  const sent = [...s.rows.values()].filter((r) => r.state === 'sent' && r.priority === 'marketing').length;
+  assert.equal(s.calls.length, 50, 'no token is wasted');
+  assert.ok(sent >= 8 && sent <= 13, `about a fifth, not ${sent}`);
+});
+
+test('an error while claiming marketing does not strand the urgent jobs already claimed', async () => {
+  const s = setup();
+  const row = s.add('urgent', {}, s.now());
+  const claim = s.queue.claim;
+  s.queue.claim = async (priority, ...rest) => {
+    if (priority === 'marketing') throw new Error('database gone');
+    return claim(priority, ...rest);
+  };
+  await s.run();
+  assert.equal(row.state, 'sent');
+});

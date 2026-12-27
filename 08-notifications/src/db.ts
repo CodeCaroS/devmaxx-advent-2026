@@ -144,7 +144,7 @@ export function createApiDb(pool: pg.Pool): Api {
       return rows[0] ? publicRow(rows[0]) : null;
     },
     async createCampaign(c, now) {
-      const camp = (r: Record<string, any>) => ({ id: r.id, dedupeKey: r.dedupe_key, state: r.state, enqueued: r.enqueued, expiresAt: r.expires_at.toISOString() });
+      const camp = (r: Record<string, any>) => ({ id: r.id, dedupeKey: r.dedupe_key, category: r.category, title: r.title, body: r.body, state: r.state, enqueued: r.enqueued, expiresAt: r.expires_at.toISOString() });
       const ins = await pool.query(
         `INSERT INTO campaigns (dedupe_key, category, title, body, expires_at, created_at) VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (dedupe_key) DO NOTHING RETURNING *`,

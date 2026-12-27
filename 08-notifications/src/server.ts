@@ -5,7 +5,16 @@ import { parseClock } from './schedule.ts';
 const MAX_BODY = 16 * 1024;
 const ID = /^[\w.@:-]{1,64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const zones = new Set(Intl.supportedValuesOf('timeZone'));
+/** Asks the runtime instead of its list of names: the list leaves out valid ones such as Asia/Kolkata. */
+function isTimeZone(name: string) {
+  if (/^[+-]/.test(name)) return false; // an offset knows nothing about daylight saving time
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export interface Limits {
   urgentTtlMs: number;
@@ -43,7 +52,7 @@ function text(o: Record<string, unknown>, key: string, max: number, optional = f
 
 function parseSettings(o: Record<string, unknown>): Settings {
   const timeZone = o.timeZone === undefined ? 'UTC' : text(o, 'timeZone', 64);
-  if (timeZone !== 'UTC' && !zones.has(timeZone)) throw new Bad('timeZone: IANA name such as Europe/Berlin required');
+  if (!isTimeZone(timeZone)) throw new Bad('timeZone: IANA name such as Europe/Berlin required');
   const q = o.quietHours as { start?: string; end?: string } | null | undefined;
   if (q && (typeof q.start !== 'string' || typeof q.end !== 'string' || parseClock(q.start) === null || parseClock(q.end) === null)) throw new Bad('quietHours: {"start": "22:00", "end": "07:00"} required');
   const optOut = o.optOut ?? [];
@@ -122,6 +131,9 @@ export function createApp(api: Api, limits: Limits, now: () => number = Date.now
         };
         if (!ID.test(c.category)) throw new Bad('category: letters, digits, . _ @ : - only');
         const { created, row } = await api.createCampaign(c, now());
+        if (!created && (row.category !== c.category || row.title !== c.title || row.body !== c.body)) {
+          return json(res, 409, { error: 'dedupeKey already used for a different campaign' });
+        }
         return json(res, created ? 202 : 200, row); // the fan-out runs in the workers
       }
       if ((m = path.match(/^\/campaigns\/([^/]+)$/)) && method === 'GET') {

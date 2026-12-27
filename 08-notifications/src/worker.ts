@@ -27,21 +27,44 @@ export function createWorker({ queue, provider, now, random, config, log = conso
   let busy = 0;
   const running = new Set<Promise<void>>();
 
+  // Marketing's share of rounds in which the rate limit left fewer tokens than slots, saved up until it is worth a send.
+  let owed = 0;
+
   async function claimRound(): Promise<Job[]> {
     const free = config.concurrency - busy;
     if (free <= 0) return [];
     const t = now();
     // Urgent first, with no tokens held back. Unused tokens go back.
-    const grantedUrgent = await queue.takeTokens(free, 0, t);
-    const urgent = grantedUrgent > 0 ? await queue.claim('urgent', grantedUrgent, t, config.leaseMs) : [];
-    if (grantedUrgent > urgent.length) await queue.giveTokens(grantedUrgent - urgent.length);
-    // Urgent filled every slot: marketing still gets its floor, and may use the reserve for it.
-    const backlog = urgent.length >= free;
-    const wantMarketing = backlog ? config.marketingFloor : free - urgent.length;
-    const grantedMarketing = await queue.takeTokens(wantMarketing, backlog ? 0 : config.urgentReserve, t);
-    const marketing = grantedMarketing > 0 ? await queue.claim('marketing', grantedMarketing, t, config.leaseMs) : [];
-    if (grantedMarketing > marketing.length) await queue.giveTokens(grantedMarketing - marketing.length);
-    return [...urgent, ...marketing];
+    const granted = await queue.takeTokens(free, 0, t);
+    const scarce = granted < free;
+    const share = scarce ? Math.min(Math.floor(owed), granted) : 0;
+    const forUrgent = granted - share;
+    const urgent = forUrgent > 0 ? await queue.claim('urgent', forUrgent, t, config.leaseMs) : [];
+    const claimed = [...urgent];
+    try {
+      if (forUrgent > urgent.length) await queue.giveTokens(forUrgent - urgent.length);
+      else if (scarce) owed += (urgent.length * config.marketingFloor) / config.concurrency;
+      if (share > 0) {
+        const marketing = await queue.claim('marketing', share, t, config.leaseMs);
+        claimed.push(...marketing);
+        owed = marketing.length < share ? 0 : owed - share; // nothing waiting: nothing is owed either
+        if (marketing.length < share) await queue.giveTokens(share - marketing.length);
+      }
+      // Urgent filled every slot: marketing still gets its floor, and may use the reserve for it.
+      const backlog = urgent.length >= free;
+      const wantMarketing = backlog ? config.marketingFloor : free - claimed.length;
+      const grantedMarketing = wantMarketing > 0 ? await queue.takeTokens(wantMarketing, backlog ? 0 : config.urgentReserve, t) : 0;
+      if (grantedMarketing > 0) {
+        const marketing = await queue.claim('marketing', grantedMarketing, t, config.leaseMs);
+        claimed.push(...marketing);
+        if (grantedMarketing > marketing.length) await queue.giveTokens(grantedMarketing - marketing.length);
+      }
+    } catch (error) {
+      // What is claimed gets sent. Dropping it would leave an urgent message lying around until its lease runs out.
+      if (claimed.length === 0) throw error;
+      log(`Claiming marketing failed: ${(error as Error).message}`);
+    }
+    return claimed;
   }
 
   async function processJob(job: Job, user: Parameters<typeof decide>[1], recent: number[]) {
