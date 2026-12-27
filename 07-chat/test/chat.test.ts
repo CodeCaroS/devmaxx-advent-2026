@@ -224,3 +224,14 @@ test('a connection that closes while its sync is waiting for the database is not
   assert.equal(s.hubs[0].stats().conversations, 0, 'no dead connection stays registered');
   assert.deepEqual(s.net.subscribed(0), [], 'and the Redis channel is not kept open for it');
 });
+
+test('answers obey the buffer limit too, and an invalid id is not sent back', async () => {
+  const s = await setup({ maxBuffer: 1000 });
+  const alice = await s.connect('alice');
+  await alice.send('x'.repeat(5000));
+  assert.deepEqual(alice.out, [{ t: 'error', code: 'bad_request' }]);
+  alice.state.buffered = 1001;
+  await alice.send('m1');
+  assert.equal(alice.out.length, 1, 'nothing more was written');
+  assert.equal(alice.state.closed, 1013);
+});

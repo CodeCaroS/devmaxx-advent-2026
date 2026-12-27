@@ -99,7 +99,18 @@ test('search: city, size, price order, and never beyond the calendar', options, 
   assert.deepEqual(await search(`city=Bonn&from=${day(0)}&to=${day(2)}&guests=3`), ['Rose']);
   assert.deepEqual(await search(`city=Ulm&from=${day(0)}&to=${day(2)}`), []);
   assert.deepEqual(await search(`city=Bonn&from=${day(388)}&to=${day(395)}`), []);
+});
+
+test('the calendar grows again after weeks without the app, and bookings stay as they are', options, async (t) => {
+  const { db, store, book } = await start(t);
+  const count = async () => (await db.query('SELECT count(*)::int AS n, sum(booked)::int AS booked FROM nights')).rows[0];
+  await book(0, 2);
+  const before = await count();
+  await db.query('DELETE FROM nights WHERE night > current_date + 350');
+  assert.ok((await count()).n < before.n);
   await store.extendCalendar();
+  assert.deepEqual(await count(), before);
+  assert.ok(before.booked > 0);
 });
 
 test('HTTP: bad input', options, async (t) => {

@@ -8,11 +8,12 @@ export function createApp(shop: Shop, { maxWaiting = 300 } = {}) {
     ['GET', /^\/health$/, async () => (await shop.ping(), { body: { ok: true } })],
     ['GET', /^\/products$/, async () => ({ body: { products: await shop.products() }, headers: { 'cache-control': 'max-age=1' } })],
     ['PUT', /^\/admin\/products\/([\w-]{1,40})$/, async ({ params, body }) => {
-      const { name, priceCents, stock } = await body();
+      const { name, priceCents, stock, addStock } = await body();
       need(typeof name === 'string' && name.length > 0 && name.length <= 100, 'name required');
       const whole = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
-      need(whole(priceCents, 1, 10_000_000) && whole(stock, 0, 10_000_000), 'Invalid priceCents or stock');
-      await shop.putProduct({ sku: params[0], name, priceCents, stock });
+      need(whole(priceCents, 1, 10_000_000), 'Invalid priceCents');
+      need((stock === undefined || whole(stock, 0, 10_000_000)) && (addStock === undefined || whole(addStock, 0, 10_000_000)), 'Invalid stock or addStock');
+      await shop.putProduct({ sku: params[0], name, priceCents, stock, addStock });
       return { status: 204 };
     }],
     ['POST', /^\/orders$/, async ({ headers, body }) => {

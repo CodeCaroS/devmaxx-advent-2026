@@ -4,6 +4,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Rooms } from './rooms.ts';
 
+const MAX_BACKLOG = 4 * 1024 * 1024;
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 export function createApp({ rooms, health }: { rooms: Rooms; health: () => Promise<void> }) {
@@ -16,12 +17,12 @@ export function createApp({ rooms, health }: { rooms: Rooms; health: () => Promi
     '/session.js': ['text/javascript', script('session')],
   };
   const server = createServer(async (req, res) => {
-    const path = new URL(req.url ?? '/', 'http://local').pathname;
+    const path = URL.parse(req.url ?? '/', 'http://local')?.pathname; // new URL() would throw on "//" and end the process
     if (path === '/health') {
       const ok = await health().then(() => true, () => false);
       return res.writeHead(ok ? 200 : 503).end();
     }
-    const file = req.method === 'GET' && files[path];
+    const file = req.method === 'GET' && path !== undefined && files[path];
     if (!file) return res.writeHead(404).end();
     res.writeHead(200, {
       'content-type': file[0],
@@ -41,11 +42,14 @@ export function createApp({ rooms, health }: { rooms: Rooms; health: () => Promi
     if (req.url !== '/ws' || (origin !== undefined && URL.parse(origin)?.host !== host)) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     wss.handleUpgrade(req, socket, head, (ws) => {
       alive.set(ws, true);
+      // The document itself may be larger than the limit. It counts only once everything has been handed over.
+      let limit = Infinity;
       const peer = rooms.connect({
         send(message) {
           // Too slow to keep up: cut it. It reconnects and gets the rest from the log.
-          if (ws.bufferedAmount > 4 * 1024 * 1024) ws.terminate();
-          else ws.send(JSON.stringify(message));
+          if (ws.bufferedAmount > limit) return ws.terminate();
+          ws.send(JSON.stringify(message));
+          if (message.t === 'ready' || limit < Infinity) limit = Math.min(limit, ws.bufferedAmount + MAX_BACKLOG);
         },
         close: (reason) => ws.close(1008, reason),
       });

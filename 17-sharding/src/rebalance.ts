@@ -1,5 +1,6 @@
 import { planMoves, type Move } from './buckets.ts';
 import type { Cluster } from './cluster.ts';
+import { lockBucket } from './orders.ts';
 import type { Database } from './pg.ts';
 
 const COLUMNS = 'bucket, id, customer_id, total_cents, status, created_at';
@@ -25,14 +26,19 @@ export async function moveBucket(cluster: Cluster, { bucket, source, target }: M
   const to = cluster.shards.get(target)!;
   await cluster.directory.query('INSERT INTO moves VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [bucket, source, target]);
   let frozenMs = 0;
+  /** Waits for running writes. Every later one sees the new state. */
+  const setState = (state: string) =>
+    from.tx(async (query) => {
+      await query(lockBucket(bucket, 'exclusive'));
+      await query('UPDATE buckets SET state = $2 WHERE bucket = $1', [bucket, state]);
+    });
 
   const owned = (await from.query('SELECT 1 FROM buckets WHERE bucket = $1', [bucket])).rowCount;
   if (owned) {
     // Start over with an empty target: a half copy from an earlier try may hold outdated rows.
     await to.query(`INSERT INTO buckets VALUES ($1, 'incoming') ON CONFLICT DO NOTHING`, [bucket]);
     await to.query('DELETE FROM orders WHERE bucket = $1', [bucket]);
-    // Waits for running writes; every later one is noted in "changes".
-    await from.query(`UPDATE buckets SET state = 'copying' WHERE bucket = $1`, [bucket]);
+    await setState('copying'); // from now on every write is noted in "changes"
     await onStep('copying');
     for (let after = ''; ; ) {
       const { rows } = await from.query(`${SELECT} WHERE bucket = $1 AND id > $2 ORDER BY id LIMIT $3`, [bucket, after, pageSize]);
@@ -49,14 +55,17 @@ export async function moveBucket(cluster: Cluster, { bucket, source, target }: M
     for (let round = 0; round < 10 && (await copyChanges()) > 50; round++);
     await onStep('caught up');
     const frozenAt = performance.now();
-    await from.query(`UPDATE buckets SET state = 'frozen' WHERE bucket = $1`, [bucket]);
-    await copyChanges();
+    await setState('frozen');
     await onStep('frozen');
-    const check = async (db: Database) => (await db.query(`SELECT count(*) || ' ' || coalesce(sum(hashtextextended(id || status || total_cents, 0)), 0) AS sum FROM orders WHERE bucket = $1`, [bucket])).rows[0].sum;
-    const [a, b] = await Promise.all([check(from), check(to)]);
-    if (a !== b) {
-      await from.query(`UPDATE buckets SET state = 'active' WHERE bucket = $1`, [bucket]);
-      throw new Error(`Bucket ${bucket}: copy differs (${a} / ${b}), left on ${source}`);
+    try {
+      await copyChanges();
+      const check = async (db: Database) => (await db.query(`SELECT count(*) || ' ' || coalesce(sum(hashtextextended(id || status || total_cents, 0)), 0) AS sum FROM orders WHERE bucket = $1`, [bucket])).rows[0].sum;
+      const [a, b] = await Promise.all([check(from), check(to)]);
+      if (a !== b) throw new Error(`Bucket ${bucket}: copy differs (${a} / ${b}), left on ${source}`);
+    } catch (error) {
+      // Nothing is handed over yet, so writing may go on here. A bucket must not stay frozen because a check took too long.
+      await from.query(`UPDATE buckets SET state = 'active' WHERE bucket = $1 AND state = 'frozen'`, [bucket]);
+      throw error;
     }
     await cluster.directory.query('UPDATE buckets SET shard = $2 WHERE bucket = $1', [bucket, target]);
     await onStep('directory');

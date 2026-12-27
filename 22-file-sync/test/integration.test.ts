@@ -142,6 +142,44 @@ test('four devices change random files for a while: all end equal and no text is
   for (const text of written) assert.ok(stored.has(sha256(Buffer.from(text))), text);
 });
 
+test('a file becomes a folder and the other way round', options, async (t) => {
+  const { device } = await start(t);
+  const [a, b] = [device('laptop'), device('phone')];
+  await a.write('x', 'file');
+  await a.write('y/deep/one', '1');
+  await a.write('y/two', '2');
+  await a.sync();
+  await b.sync();
+  await a.remove('x');
+  await a.write('x/inside', 'folder');
+  await rm(join(a.root, 'y'), { recursive: true });
+  await a.write('y', 'file now');
+  await a.sync();
+  await b.sync();
+  assert.deepEqual(await b.files(), { 'x/inside': 'folder', y: 'file now' });
+});
+
+test('one makes a file, the other a folder of the same name: both stay, and nothing else is held up', options, async (t) => {
+  const { device } = await start(t);
+  for (const [first, second] of [['laptop', 'phone'], ['phone', 'laptop']]) {
+    const [a, b] = [device(first), device(second)];
+    const at = `${first}-project`;
+    await a.sync().catch(() => {});
+    await b.sync().catch(() => {});
+    if (first === 'laptop') await a.write(at, 'a file'), await b.write(`${at}/plan.txt`, 'a folder');
+    else await a.write(`${at}/plan.txt`, 'a folder'), await b.write(at, 'a file');
+    await a.sync();
+    await a.write('other', first);
+    await a.sync();
+    for (const d of [b, a, b, a]) await d.sync();
+    const files = await a.files();
+    assert.deepEqual(await b.files(), files);
+    assert.equal(files.other, first);
+    const texts = Object.entries(files).filter(([path]) => path.startsWith(at)).map(([, text]) => text);
+    assert.deepEqual(texts.sort(), ['a file', 'a folder']);
+  }
+});
+
 test('files behind a link that leads outside are neither sent nor written', options, async (t) => {
   const { device } = await start(t);
   const [a, b] = [device('laptop'), device('phone')];
@@ -152,6 +190,16 @@ test('files behind a link that leads outside are neither sent nor written', opti
   await symlink(`${b.root}-elsewhere`, join(b.root, 'out'), 'junction');
   await assert.rejects(b.sync(), /leads out/);
   assert.deepEqual(await readdir(`${b.root}-elsewhere`), []);
+  // The rest goes on in both directions, and the file comes as soon as the link is gone.
+  await a.write('later.txt', 'y');
+  await b.write('mine.txt', 'z');
+  await a.sync();
+  await assert.rejects(b.open().sync(), /leads out/);
+  await a.sync();
+  assert.deepEqual([(await b.files())['later.txt'], (await a.files())['mine.txt']], ['y', 'z']);
+  await rm(join(b.root, 'out'));
+  await b.open().sync();
+  assert.equal((await b.files())['out/secret.txt'], 'x');
 });
 
 test('HTTP: wrong hash, missing pieces, outdated base, foreign account', options, async (t) => {

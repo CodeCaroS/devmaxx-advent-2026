@@ -54,7 +54,7 @@ Ohne Docker: `npm test`. Der Test gegen echtes Postgres und Object Storage wird 
 | --- | --- |
 | `POST /pastes` mit Text (höchstens 1 MB) | `201` mit `id`, `url`, `expiresAt`, `deleteToken` |
 | `GET /<id>` | der Text, `404` wenn unbekannt, abgelaufen oder gelöscht |
-| `DELETE /<id>` mit `Authorization: Bearer <deleteToken>` | `204`, ohne Token `401`, falscher Token `403` |
+| `DELETE /<id>` mit `Authorization: Bearer <deleteToken>` | `204`, ohne Token `401`, falscher Token `403`, `503` wenn Storage oder CDN gerade nicht löschen können (dann nochmal schicken) |
 | `GET /stats` | Pastes, Lesezugriffe, Treffer im Speicher, Zugriffe auf den Storage |
 
 ## Entscheidungen
@@ -65,10 +65,10 @@ Ohne Docker: `npm test`. Der Test gegen echtes Postgres und Object Storage wird 
 - **CDN lange, Browser kurz:** `Cache-Control: public, s-maxage=<bis Ablauf>, max-age=60`. Das CDN hält eine Paste bis zum Ablauf, denn es lässt sich purgen. Browser lassen sich nicht purgen, sie behalten sie höchstens 1 Minute.
 - **Löschen:** Wer anlegt, bekommt einmal einen Lösch-Token; die Datenbank speichert nur dessen Hash. Beim Löschen gehen Text, Zeile und Kopie im App-Speicher weg, danach wird die URL im CDN gepurgt. Ein Abruf, der genau beim Löschen läuft, bringt die Paste nicht zurück.
 - **404 kurz cachen:** „Gibt es nicht“ darf das CDN 1 Minute behalten. Ein gelöschter viraler Link schickt so nicht jede Anfrage zur App.
-- **Purge im Stand-in:** nginx OSS hat keine Purge-API. Eine Anfrage mit `X-Purge-Token` überspringt die Kopie, die frische Antwort (404) ersetzt sie. Ohne Token geht das nicht.
+- **Purge im Stand-in:** nginx OSS hat keine Purge-API. Eine Anfrage mit `X-Purge-Token` überspringt die Kopie, die frische Antwort (404) ersetzt sie. Ohne Token geht das nicht. Scheitert der Purge auch beim dritten Versuch, bekommt der Besitzer `503` statt `204`. Lesen kann die Paste dann schon niemand mehr aus dem Storage, die Zeile in Postgres bleibt aber stehen, damit ein zweites `DELETE` den Purge nachholt.
 - **Viraler Link:** Das CDN beantwortet fast alle Abrufe. Verpasst es, lässt es nur eine Anfrage zur App durch (`proxy_cache_lock`). In der App teilen sich gleichzeitige Abrufe einen Storage-Zugriff, beliebte Pastes bleiben im Speicher (64 MB, LRU, große Pastes ausgenommen).
 - **Sicher ausliefern:** immer `text/plain`, mit `nosniff` und `sandbox`. Ein eingefügtes `<script>` wird nie ausgeführt.
-- **Storage gestört:** höchstens 2 Versuche mit 0,5 s für den Verbindungsaufbau und 1,5 s pro Anfrage. Ist der Storage weg, kommt nach rund 1 s ein `503`, hängt er, nach rund 3 s. Ohne Grenzen wartete ein Leser fast 12 s. Postgres bekommt 2 s für den Verbindungsaufbau und 5 s pro Abfrage, der Purge beim CDN 2 s. Beim Start wartet die App, bis der Storage schreiben kann; ein frisches SeaweedFS braucht dafür einige Sekunden.
+- **Storage gestört:** höchstens 2 Versuche mit 0,5 s für den Verbindungsaufbau und 1,5 s pro Anfrage. Ist der Storage weg, kommt nach rund 1 s ein `503`, hängt er, nach rund 3 s, auch wenn er mitten im Text stehen bleibt. Ohne Grenzen wartete ein Leser fast 12 s. Postgres bekommt 2 s für den Verbindungsaufbau und 5 s pro Abfrage, der Purge beim CDN 2 s. Beim Start wartet die App, bis der Storage schreiben kann; ein frisches SeaweedFS braucht dafür einige Sekunden.
 - **Ablauf:** Abgelaufene Pastes sind sofort weg. Einmal pro Stunde löscht die App Text und Zeile.
 - **Stoppen:** Bei `docker stop` nimmt die App keine neuen Anfragen mehr an, beendet laufende (höchstens 8 s) und schließt dann die Datenbankverbindungen. Ein halber Upload hinterlässt so keine leere Zeile.
 

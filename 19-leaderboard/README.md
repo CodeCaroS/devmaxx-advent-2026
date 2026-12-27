@@ -67,7 +67,9 @@ Ohne Docker: `npm test`. Die Tests gegen Postgres und Redis werden dann überspr
 - **Erst Postgres, dann Redis.** Ist das Ergebnis in Postgres, ist es sicher. Klappt das Eintragen in Redis nicht, holt der Abgleich es nach.
 - **Ein Abgleich für alle Fälle.** In Redis steht, bis zu welchem Zeitpunkt die Kopie vollständig ist. Der Abgleich überträgt alles Neuere, mit 15 Sekunden Überlappung. Fehlt der Zeitpunkt, überträgt er alles. Verlorene Einträge, ein Ausfall und ein leeres Redis sind damit derselbe Fall.
 - **Reihenfolge egal.** `ZADD GT` nimmt nur bessere Werte. Ein verspäteter alter Wert ändert nichts.
-- **Nie eine halbe Rangliste.** Ohne die Zeitmarke gibt es `503` statt falscher Ränge.
+- **Nie eine halbe Rangliste.** Ohne die Zeitmarke gibt es `503` statt falscher Ränge. Die Zeitmarke setzt nur, wer seine Sperre noch hat. Wird Redis mitten im Abgleich geleert, ist auch die Sperre weg, und der Abgleich beginnt von vorn.
+- **Die laufende Saison geht vor.** Ist Redis voll, fliegen die nachgeschlagenen alten Saisons raus. Ein Neubau, der scheitert, räumt seinen Rest weg.
+- **Redis darf hängen.** Nach einer Sekunde ohne Antwort geht es ohne Redis weiter, und die App startet auch, wenn nur Postgres da ist.
 - **Gleichstand: Wer zuerst da war, steht oben.** Punkte und Zeit stecken zusammen in einer Zahl (31 Bit Punkte, 22 Bit Sekunden seit Saisonbeginn), die Redis noch genau speichert. Daraus folgen die Grenzen: höchstens 2.147.483.647 Punkte und 48 Tage je Saison.
 - **Saison aus der Datenbankuhr.** So landet ein Ergebnis zum Saisonwechsel nicht wegen verschieden gehender App-Uhren in zwei Saisons. Die vorige Saison wird noch mit abgeglichen, solange sie in Redis liegt.
 - **Rang und Nachbarn in einem Lua-Skript.** In zwei Anfragen könnte der Spieler dazwischen aufsteigen, und die Nachbarn passten nicht mehr.

@@ -70,6 +70,9 @@ test('a hold expires by the database clock and the seat can be taken', { skip: s
   await sleep(450);
   assert.equal((await db.hold('b', [3], 60_000, 4)).ok, true);
   assert.equal(await db.extendHold('a', [3], 1000), false, 'the old holder cannot extend it any more');
+  assert.equal(await db.extendHold('b', [3], 100), true);
+  await sleep(200);
+  assert.equal((await db.hold('a', [3], 300, 4)).ok, false, 'an extension never shortens a hold');
 });
 
 test('the database refuses a seat in two order items, whatever the application does', { skip: skipDb }, async (t) => {
@@ -81,10 +84,10 @@ test('the database refuses a seat in two order items, whatever the application d
   await assert.rejects(query("INSERT INTO order_items VALUES ('00000000-0000-4000-8000-000000000002', 1)", []), { code: '23505' });
 });
 
-function shopOn(database: Awaited<ReturnType<typeof freshDb>>, over: { paymentMs?: number; payExtendMs?: number } = {}) {
+function shopOn(database: Awaited<ReturnType<typeof freshDb>>, over: { paymentMs?: number; payExtendMs?: number; holdMs?: number } = {}) {
   return createShop({
     db: database.db, payment: createFakePayment(database.query, over.paymentMs ?? 20), clock: Date.now, saleStart: 0, seatCount: 20, maxSeats: 4,
-    holdMs: 60_000, payExtendMs: over.payExtendMs ?? 60_000, payTimeoutMs: 5000, mapTtlMs: 1000,
+    holdMs: over.holdMs ?? 60_000, payExtendMs: over.payExtendMs ?? 60_000, payTimeoutMs: 5000, mapTtlMs: 1000,
   });
 }
 
@@ -101,18 +104,19 @@ test('buying with the real database: 5 parallel tries of one order charge once; 
 test('payment succeeded but the hold ran out and someone else took the seat: refund, no double sale', { skip: skipDb }, async (t) => {
   const database = await freshDb(t);
   // The stretched hold (150 ms) is shorter than the payment (400 ms): the hold expires while the customer is paying.
-  const shop = shopOn(database, { paymentMs: 400, payExtendMs: 150 });
+  const shop = shopOn(database, { paymentMs: 400, payExtendMs: 150, holdMs: 100 });
+  const bobs = shopOn(database);
   await shop.hold('alice', [1, 2]);
   const buying = shop.buy('alice', 'alice-key-1', [1, 2]);
   await sleep(250);
-  assert.ok(await shop.hold('bob', [2]), 'bob takes seat 2, which looks free');
+  assert.ok(await bobs.hold('bob', [2]), 'bob takes seat 2, which looks free');
   await assert.rejects(buying, (e: ShopError) => e.status === 409 && e.code === 'hold_lost_refunded');
   const s = await database.summary();
   assert.deepEqual([s.sold, s.order_items, s.charges, s.refunds, s.charged_cents], [0, 0, 1, 1, 0]);
   const { rows } = await database.query("SELECT status FROM orders WHERE idem_key = 'alice-key-1'", []);
   assert.equal(rows[0].status, 'refunded');
   // Bob keeps his hold and can still buy it.
-  assert.equal((await shop.buy('bob', 'bob-key-0001', [2])).status, 'paid');
+  assert.equal((await bobs.buy('bob', 'bob-key-0001', [2])).status, 'paid');
 });
 
 test('300 buyers for 40 seats through the shop: every seat sold once, money equals seats', { skip: skipDb }, async (t) => {

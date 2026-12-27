@@ -38,6 +38,16 @@ export function createRegion(region: Region, pools: Pools, leaseMs: number, log:
           [region, lease.epoch, leaseMs],
         );
         if (rowCount) view.writableUntil = asked + leaseMs;
+      } else if (action === 'cancel') {
+        // In one step: a new lease without the wish. If the other region was faster, the epoch no longer fits.
+        const { rowCount } = await pools.witness.query(
+          `UPDATE lease SET wanted = NULL, until = now() + $3 * interval '1 millisecond' WHERE holder = $1 AND epoch = $2`,
+          [region, lease.epoch, leaseMs],
+        );
+        if (rowCount) {
+          view.writableUntil = asked + leaseMs;
+          log(`Handover called off, region ${region} stays in charge`);
+        }
       } else if (action === 'take') {
         // The conditions again, inside the witness: only one region can win, and only a lease that has run out.
         const { rowCount } = await pools.witness.query(

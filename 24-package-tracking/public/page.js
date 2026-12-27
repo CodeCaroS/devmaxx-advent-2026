@@ -13,6 +13,7 @@ const [status, history, checked] = ['status', 'history', 'checked'].map((id) => 
 const time = (value) => new Date(value).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
 let round = 0;
 let timer;
+let shown = '';
 
 async function show(id, mine = ++round) {
   clearTimeout(timer);
@@ -40,7 +41,7 @@ async function show(id, mine = ++round) {
     checked.textContent = `Stand ${new Date().toLocaleTimeString('de-DE')}`;
   } catch {
     if (mine !== round) return;
-    checked.textContent = 'Gerade keine Verbindung, der letzte Stand bleibt stehen.';
+    checked.textContent = status.textContent ? 'Gerade keine Verbindung, der letzte Stand bleibt stehen.' : 'Gerade keine Verbindung. Der nächste Versuch kommt von selbst.';
   }
   // A bit of chance, or everybody who opened the page at noon would ask in the same second.
   if (wait) timer = setTimeout(() => show(id, mine), wait * 1000 * (0.8 + Math.random() * 0.4));
@@ -48,11 +49,17 @@ async function show(id, mine = ++round) {
 
 form.addEventListener('submit', (event) => {
   event.preventDefault();
-  location.hash = form.elements.package.value.trim();
+  const id = form.elements.package.value.trim();
+  // The same number again changes no address, so there would be no hashchange.
+  if (location.hash === `#${id}`) fromAddress();
+  else location.hash = id;
 });
 function fromAddress() {
-  const id = decodeURIComponent(location.hash.slice(1));
+  const id = location.hash.slice(1);
   if (!/^[\w-]{4,40}$/.test(id)) return;
+  // What stands there belongs to another package and must not be read as the answer for this one.
+  if (id !== shown) for (const part of [status, history, checked]) part.replaceChildren();
+  shown = id;
   form.elements.package.value = id;
   show(id);
 }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Change, Rides } from './db.ts';
 import { validPoint } from './geo.ts';
+import { nearestFree } from './matcher.ts';
 import type { Claims, Geo } from './redis-geo.ts';
 
 const MAX_BODY = 1024;
@@ -85,9 +86,12 @@ export function createApp({ rides, geo, claims, kick, stats, now = Date.now }: S
         need(url.searchParams.has('lat') && url.searchParams.has('lon') && validPoint(lat, lon), 'lat (+-85) and lon (-180..180) required');
         need(radius > 0 && radius <= MAX_RADIUS_M, `radius must be 1..${MAX_RADIUS_M} m`);
         need(Number.isInteger(limit) && limit >= 1 && limit <= 50, 'limit must be 1..50');
-        const found = await geo.search(lat, lon, radius, limit);
-        const busy = await rides.busy(found.map((d) => d.id));
-        return json(res, 200, { drivers: found.filter((d) => !busy.has(d.id)).map((d) => ({ id: d.id, distanceM: Math.round(d.distanceM) })) });
+        const drivers: { id: string; distanceM: number }[] = [];
+        for await (const d of nearestFree(geo, rides, lat, lon, radius, limit)) {
+          drivers.push({ id: d.id, distanceM: Math.round(d.distanceM) });
+          if (drivers.length === limit) break;
+        }
+        return json(res, 200, { drivers });
       }
 
       if ((m = path.match(/^\/drivers\/([^/]+)\/(location|offline|offer)$/))) {

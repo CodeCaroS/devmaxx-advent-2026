@@ -35,6 +35,12 @@ test('autumn in Berlin: 02:30 exists twice and runs once', () => {
   assert.deepEqual(runs('30 * * * *', 'Europe/Berlin', '2026-10-25T00:00:00Z', 3), ['2026-10-25T00:30', '2026-10-25T01:30', '2026-10-25T02:30']);
 });
 
+test('every two hours is not every hour: the changes of the clocks count', () => {
+  assert.deepEqual(runs('0 */2 * * *', 'Europe/Berlin', '2026-03-28T23:30:00Z', 3), ['2026-03-29T01:00', '2026-03-29T02:00', '2026-03-29T04:00'], '2:00 is skipped and made up for at 3:00');
+  assert.deepEqual(runs('0 */2 * * *', 'Europe/Berlin', '2026-10-24T23:00:00Z', 2), ['2026-10-25T00:00', '2026-10-25T03:00'], '2:00 exists twice');
+  assert.deepEqual(runs('0 0-23 * * *', 'Europe/Berlin', '2026-10-24T23:30:00Z', 3), ['2026-10-25T00:00', '2026-10-25T01:00', '2026-10-25T02:00']);
+});
+
 test('midnight change of clocks (Santiago) does not lose the day', () => {
   assert.deepEqual(runs('15 0 * * *', 'America/Santiago', '2026-09-05T12:00:00Z', 2), ['2026-09-06T04:00', '2026-09-07T03:15']);
 });

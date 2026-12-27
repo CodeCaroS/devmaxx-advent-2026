@@ -18,13 +18,14 @@ const working = loop('Collecting', 100, () => {
   return cashier.step();
 });
 cashier.onFree(working.kick);
+const expiring = loop('Expiring', 1000, () => cashier.expire());
 console.log('Cashier started');
 
 let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
-  await working.stop();
+  await Promise.all([working.stop(), expiring.stop()]);
   await cashier.idle();
   await db.close();
   process.exit(0);

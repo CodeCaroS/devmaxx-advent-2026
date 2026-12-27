@@ -55,6 +55,8 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
   // Same limits as in the other projects: a frozen database answers with an error, it does not hang a request.
   const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 2000, query_timeout: 5000 });
   pool.on('error', (error) => console.error('Database connection lost:', error.message));
+  // The pool does not listen while a connection is in use. Without this, losing it in a transaction would end the process.
+  pool.on('connect', (client) => client.on('error', () => {}));
   await pool.query(SCHEMA); // one string = one transaction, so the advisory lock serialises replicas
   // Every state change names the attempt it belongs to. A worker that lost its lease and wakes up later
   // matches no row, so it cannot overwrite what the worker that took over did.
@@ -62,16 +64,17 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
   return {
     async create(id, title, sizeBytes) {
       const client = await pool.connect();
+      let broken: Error | undefined;
       try {
         await client.query('BEGIN');
         await client.query('INSERT INTO videos (id, title, size_bytes) VALUES ($1, $2, $3)', [id, title, sizeBytes]);
         await client.query('INSERT INTO jobs (video_id) VALUES ($1)', [id]);
         await client.query('COMMIT');
       } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
+        await client.query('ROLLBACK').catch((e) => (broken = e));
         throw error;
       } finally {
-        client.release();
+        client.release(broken); // its transaction may still be open: throw it away
       }
     },
     async find(id) {
@@ -108,6 +111,7 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
     },
     async finish(job, ready) {
       const client = await pool.connect();
+      let broken: Error | undefined;
       try {
         await client.query('BEGIN');
         const done = await client.query(`UPDATE jobs SET state = 'done', lease_until = NULL WHERE ${mine}`, [job.videoId, job.attempt]);
@@ -122,10 +126,10 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
         await client.query('COMMIT');
         return true;
       } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
+        await client.query('ROLLBACK').catch((e) => (broken = e));
         throw error;
       } finally {
-        client.release();
+        client.release(broken); // its transaction may still be open: throw it away
       }
     },
     async retryLater(job, delayMs, error) {
@@ -137,6 +141,7 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
     },
     async fail(job, reason) {
       const client = await pool.connect();
+      let broken: Error | undefined;
       try {
         await client.query('BEGIN');
         const done = await client.query(`UPDATE jobs SET state = 'failed', lease_until = NULL, last_error = $3 WHERE ${mine}`, [job.videoId, job.attempt, reason]);
@@ -144,10 +149,10 @@ export async function connectDb(url: string): Promise<Db & { close(): Promise<vo
         await client.query('COMMIT');
         return done.rowCount === 1;
       } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
+        await client.query('ROLLBACK').catch((e) => (broken = e));
         throw error;
       } finally {
-        client.release();
+        client.release(broken); // its transaction may still be open: throw it away
       }
     },
     close: () => pool.end(),

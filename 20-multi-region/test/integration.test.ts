@@ -57,6 +57,12 @@ test('outage, takeover, return as a copy, planned way back', options, async (t) 
   // The old primary notices, starts again as a copy and gets the new order.
   await until('eu is a copy again', async () => (await eu.control.role()) === 'copy' && (await count('eu')) === before + 21);
 
+  // A handover to a region whose control is not running: us calls it off and goes on.
+  await pools.witness.query(`UPDATE lease SET wanted = 'eu'`);
+  await until('us has stopped writing', () => us.control.writer() === null);
+  await until('us goes on', () => inCharge(us) === 'us', 20_000);
+  assert.equal((await us.control.readLease()).wanted, null);
+
   // Planned way back while orders keep coming: nothing may be missing.
   eu = start('eu');
   let sending = true;

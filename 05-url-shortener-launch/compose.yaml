@@ -15,6 +15,7 @@ services:
     init: true
     environment:
       BASE_URL: http://localhost:8080
+      OTHER_HOSTS: 127.0.0.1:8080
       DATABASE_URL: postgres://short:short@db:5432/short
       REDIS_URL: redis://cache:6379
     deploy:

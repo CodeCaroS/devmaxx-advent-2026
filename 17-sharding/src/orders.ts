@@ -16,6 +16,9 @@ export const newestFirst = (a: Order, b: Order) => Date.parse(b.createdAt) - Dat
 const JSON_ORDER = `json_build_object('id', id, 'customerId', customer_id, 'totalCents', total_cents, 'status', status, 'createdAt', created_at)`;
 const RETURNING = `RETURNING ${JSON_ORDER} AS o`;
 
+/** Lasts until the end of the transaction. These locks queue up fairly: whoever comes after a waiting move waits behind it. */
+export const lockBucket = (bucket: number, mode: 'shared' | 'exclusive') => `SELECT pg_advisory_xact_lock${mode === 'shared' ? '_shared' : ''}(17, ${Number(bucket)})`;
+
 /** Sends every query to the shard that owns the data. waitMs: how long to sit out the last moment of a move. */
 export function createOrders(cluster: Cluster, waitMs = 3000) {
   let owners = new Map<number, string>();
@@ -37,10 +40,15 @@ export function createOrders(cluster: Cluster, waitMs = 3000) {
     onOwner(bucket, (shard) =>
       shard.tx(async (query) => {
         // The shared lock lasts until commit. A move that wants to freeze the bucket waits for it, so no write slips past the copy.
-        const state = (await query('SELECT state FROM buckets WHERE bucket = $1 FOR SHARE', [bucket])).rows[0]?.state;
+        // Two statements in one trip: the state has to be read after the lock is there. Not FOR SHARE on the row: new
+        // readers may always join such a lock, and in a busy bucket the move would wait forever.
+        const [, found] = (await query(`${lockBucket(bucket, 'shared')}; SELECT state FROM buckets WHERE bucket = ${Number(bucket)}`)) as unknown as { rows: { state: string }[] }[];
+        const state = found.rows[0]?.state;
         if (state !== 'active' && state !== 'copying') return null;
         const result = await change(query);
-        if (state === 'copying' && result.changedId) await query('INSERT INTO changes VALUES ($1, $2) ON CONFLICT DO NOTHING', [bucket, result.changedId]);
+        // DO UPDATE, not DO NOTHING: it locks a note that exists already. Otherwise the move could take the note and
+        // copy the row just before this change is committed, and nobody would know about the change any more.
+        if (state === 'copying' && result.changedId) await query('INSERT INTO changes VALUES ($1, $2) ON CONFLICT (bucket, id) DO UPDATE SET id = EXCLUDED.id', [bucket, result.changedId]);
         return { value: result.value };
       }),
     );

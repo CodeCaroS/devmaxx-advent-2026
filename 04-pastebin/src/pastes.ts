@@ -31,9 +31,10 @@ type Options = {
   newId?: () => string;
   /** Removes a URL from the CDN, so a deleted paste stops being served at once. */
   purge?: (id: string) => Promise<void>;
+  purgePauseMs?: number;
 };
 
-export function createPastes({ rows, blobs, lifetimeMs, hotBytes, now = () => new Date(), newId = randomId, purge = async () => {} }: Options) {
+export function createPastes({ rows, blobs, lifetimeMs, hotBytes, now = () => new Date(), newId = randomId, purge = async () => {}, purgePauseMs = 200 }: Options) {
   const hot = new Map<string, { row: Row; text: Buffer }>(); // LRU in Map order
   let hotSize = 0;
   const inflight = new Map<string, Promise<{ row: Row; text: Buffer } | null>>();
@@ -67,6 +68,20 @@ export function createPastes({ rows, blobs, lifetimeMs, hotBytes, now = () => ne
     const entry = { row, text };
     remember(id, entry);
     return entry;
+  }
+
+  async function purgeCopy(id: string) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await purge(id);
+      } catch (error) {
+        if (attempt === 3) {
+          stats.purgeFailures++;
+          throw new Error(`CDN purge of ${id} failed: ${(error as Error).message}`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, purgePauseMs * attempt)); // it may just be restarting
+      }
+    }
   }
 
   return {
@@ -113,18 +128,25 @@ export function createPastes({ rows, blobs, lifetimeMs, hotBytes, now = () => ne
       return entry && { ...entry, hot: false };
     },
 
-    /** Deletes expired pastes: bytes first, then the row, so no row points at nothing for long. */
-    async removeExpired(limit = 500) {
-      const ids = await rows.expired(now(), limit);
-      for (const id of ids) {
-        await blobs.remove(id);
-        await rows.remove(id);
-        forget(id);
+    /** Deletes all expired pastes, a batch at a time: bytes first, then the row, so no row points at nothing for long. */
+    async removeExpired(batch = 500) {
+      for (let count = 0; ; ) {
+        const ids = await rows.expired(now(), batch);
+        for (const id of ids) {
+          await blobs.remove(id);
+          await rows.remove(id);
+          forget(id);
+        }
+        count += ids.length;
+        if (ids.length < batch) return count;
       }
-      return ids.length;
     },
 
-    /** Owner delete: storage, row, app memory, then the CDN copy. Browsers drop theirs within a minute. */
+    /**
+     * Owner delete: app memory, storage, the CDN copy, and the row last. Browsers drop theirs within a minute.
+     * If a step fails, this throws and the row is still there, so the owner can simply try again. Without
+     * the bytes nobody can read the paste in the meantime.
+     */
     async delete(id: string, token: string): Promise<'deleted' | 'forbidden' | 'missing'> {
       const row = await rows.find(id);
       if (!row) return 'missing';
@@ -132,26 +154,19 @@ export function createPastes({ rows, blobs, lifetimeMs, hotBytes, now = () => ne
       if (!timingSafeEqual(given, Buffer.from(row.deleteTokenHash))) return 'forbidden';
       deleted.add(id);
       forget(id); // first, so app memory stops serving it even if the storage delete fails
-      await blobs.remove(id);
-      await rows.remove(id);
-      // Without the row no new read finds the paste; only a read already running still needs the mark.
       const running = inflight.get(id);
       inflight.delete(id);
-      const unmark = () => deleted.delete(id); // else the set grows with every delete
-      if (running) running.then(unmark, unmark);
-      else unmark();
-      stats.deleted++;
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-          await purge(id);
-          return 'deleted';
-        } catch (error) {
-          if (attempt === 3) {
-            stats.purgeFailures++;
-            console.error(`CDN purge of ${id} failed, it stays cached until its lifetime ends:`, (error as Error).message);
-          }
-        }
+      await blobs.remove(id); // if this fails the mark stays: this process no longer serves the paste either way
+      try {
+        await purgeCopy(id);
+        await rows.remove(id);
+      } finally {
+        // Without the bytes no new read finds the paste; only a read already running still needs the mark.
+        const unmark = () => deleted.delete(id); // else the set grows with every delete
+        if (running) running.then(unmark, unmark);
+        else unmark();
       }
+      stats.deleted++;
       return 'deleted';
     },
   };

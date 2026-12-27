@@ -52,6 +52,40 @@ test('with real Postgres and Redis', { skip: !DATABASE_URL || !REDIS_URL }, asyn
     assert.equal(await client.zScore('au:1', '0'), 0, 'author list was rebuilt and marked');
   });
 
+  await t.test('a stalled database during a batch: posts stored afterwards stay', async () => {
+    const slow = createFeed({ db, cache: { ...cache, write: async () => { throw new Error('cache down'); } }, batchSize: 2 });
+    await db.createPost(2, 'job');
+    const locker = new pg.Client(url.href);
+    await locker.connect();
+    await locker.query('BEGIN; LOCK TABLE follows');
+    await assert.rejects(slow.work()); // the follower query and the ROLLBACK behind it both run into the time limit
+    await locker.query('ROLLBACK');
+    const posts = await Promise.all(Array.from({ length: 20 }, (_, i) => db.createPost(9, `kept ${i}`)));
+    await admin.query(`UPDATE ${schema}.fanout_jobs SET retry_at = now()`);
+    for (let i = 0; i < 12; i++) await slow.work().catch(() => {});
+    const { rows } = await locker.query('SELECT count(*)::int AS n FROM posts WHERE id = ANY($1)', [posts.map((p) => p.id)]);
+    await locker.end();
+    assert.equal(rows[0].n, 20);
+    await admin.query(`TRUNCATE ${schema}.fanout_jobs`);
+  });
+
+  await t.test('an owed backfill is done by a worker, once', async () => {
+    await db.oweBackfill(77, 2);
+    await db.oweBackfill(77, 2);
+    await drain();
+    assert.ok((await client.zCard('tl:77')) > 0);
+    assert.equal((await admin.query(`SELECT 1 FROM ${schema}.backfills`)).rowCount, 0);
+  });
+
+  await t.test('losing the connection inside a transaction is an error, not the end of the process', async () => {
+    await db.createPost(2, 'job');
+    await assert.rejects(db.runFanoutBatch(2, async () => {
+      await admin.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE state = 'idle in transaction' AND datname = current_database()");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }));
+    await admin.query(`TRUNCATE ${schema}.fanout_jobs`);
+  });
+
   await t.test('workers running in parallel handle every job exactly once', async () => {
     const before = feed.stats.fanoutBatches;
     for (let i = 0; i < 12; i++) await feed.post(2, `n${i}`);

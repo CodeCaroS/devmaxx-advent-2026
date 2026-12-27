@@ -122,6 +122,7 @@ form.addEventListener('submit', (event) => {
 
 input.addEventListener('keydown', (event) => {
   const shown = !list.hidden;
+  if (items.length === 0 && event.key.startsWith('Arrow')) return; // nothing to move through
   if (event.key === 'ArrowDown') {
     event.preventDefault();
     if (!shown && items.length > 0) open(true);

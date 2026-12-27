@@ -3,12 +3,14 @@ const room = query.get('room') ?? 'stream';
 const user = query.get('user') ?? `Gast ${1000 + Math.floor(Math.random() * 9000)}`;
 const [state, chat, text] = ['state', 'chat', 'text'].map((id) => document.getElementById(id));
 const waiting = new Map(); // sent, but not confirmed yet
+const GIVE_UP_MS = 50 * 60_000; // the server recognises a repeated message for an hour
 let position = null;
 let socket;
 let tries = 0;
 
 function show({ position: reached, events, fresh, missed }) {
   position = reached;
+  tries = 0; // only now: a server that accepts and hangs up at once must not be asked again and again
   if (fresh) chat.replaceChildren();
   // Somebody who scrolled up to read is not pulled down again.
   const following = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 50;
@@ -37,15 +39,18 @@ function connect() {
   address.search = new URLSearchParams({ room, user, ...(position && { after: position }) });
   socket = new WebSocket(address);
   socket.onopen = () => {
-    tries = 0;
     state.textContent = `Verbunden als ${user}`;
-    waiting.forEach((message, key) => socket.send(JSON.stringify({ key, text: message })));
+    waiting.forEach(({ message, since }, key) => {
+      if (Date.now() - since < GIVE_UP_MS) return socket.send(JSON.stringify({ key, text: message }));
+      waiting.delete(key); // did it arrive back then? Better missing than there twice
+      state.textContent = `Nicht sicher gesendet: „${message}“`;
+    });
   };
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
     if (message.events) return show(message);
     if (message.stored) return waiting.delete(message.stored);
-    const sent = waiting.get(message.refused);
+    const sent = waiting.get(message.refused)?.message;
     if (message.reason === 'banned') {
       waiting.delete(message.refused);
       state.textContent = 'Du kannst hier nicht mehr schreiben.';
@@ -61,7 +66,7 @@ document.querySelector('form').addEventListener('submit', (event) => {
   event.preventDefault();
   if (!text.value.trim()) return;
   const key = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
-  waiting.set(key, text.value);
+  waiting.set(key, { message: text.value, since: Date.now() });
   if (socket.readyState === 1) socket.send(JSON.stringify({ key, text: text.value }));
   text.value = '';
 });

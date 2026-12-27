@@ -73,7 +73,7 @@ Der Integrationstest spielt mit echten Datenbanken durch: Ausfall, Übernahme, R
 - **Nach dem Commit noch einmal prüfen.** Ist die Frist während des Schreibens abgelaufen, antwortet die App mit `503` statt mit „gespeichert“.
 - **Die Entscheidung ist eine reine Funktion** (`decide.ts`), ohne Uhr und Verbindung. Ein Test geht alle Kombinationen durch.
 - **Eine zurückkehrende Region wird neu kopiert.** Sie könnte Bestellungen haben, die nie angekommen sind, und dürfte der neuen Zeitlinie so nicht folgen. Der alte Datenordner bleibt als `docker.old` bis zum nächsten Mal liegen. War die Region nur abgeschnitten, bemerkt ihr Startskript den Wechsel und startet sie als Kopie neu.
-- **Geplanter Wechsel ohne Verlust.** Alle hören auf zu schreiben, die neue Region wartet auf das letzte Byte und übernimmt dann.
+- **Geplanter Wechsel ohne Verlust.** Alle hören auf zu schreiben, die neue Region wartet auf das letzte Byte und übernimmt dann. Hängt sie mehr als 16 MB zurück, beginnt der Wechsel gar nicht erst. Klappt er nicht binnen 10 Sekunden, bricht die alte Region ihn ab und schreibt weiter.
 - **Asynchrone Replikation.** Synchron ginge nichts verloren, aber mit nur zwei Datenbanken stünde beim Ausfall einer davon das Schreiben still. Genau das sollte nicht mehr passieren. Mit einer dritten Kopie wäre synchron die bessere Wahl.
 
 ## Messung
@@ -94,7 +94,7 @@ Die 0 ist kein Versprechen: Hier brauchte die Replikation kaum Zeit. Zwischen zw
 - Fällt der Zeuge aus, kann nach 5 Sekunden keine Region mehr schreiben. In echt wären das drei oder fünf Zeugen (etcd, Consul).
 - nginx steht für die weltweite Verteilung und ist hier selbst ein einzelner Punkt. Echte DNS-Umstellungen dauern zusätzlich.
 - War eine Region sehr lange weg, reichen die aufgehobenen 1 GB Protokoll nicht, und eine Kopie holt nicht mehr auf. Dann hilft nur, ihren Datenträger zu leeren und neu zu starten.
-- Verliert die zuständige Region ihren Datenträger, startet sie absichtlich nicht leer, sondern wartet auf einen Menschen.
+- Verliert die zuständige Region ihren Datenträger, startet sie absichtlich nicht leer, sondern wartet auf einen Menschen. Ob es schon Daten gab, merkt sich der Zeuge.
 - Wer direkt nach dem Bestellen in der anderen Region liest, sieht die Bestellung womöglich noch nicht.
 - Jeder darf `POST /orders` aufrufen, und der Datenbankbenutzer der App hat alle Rechte.
 

@@ -4,6 +4,8 @@ CREATE TABLE lease (
   -- Counts the changes of power.
   epoch int NOT NULL,
   until timestamptz NOT NULL,
+  -- True once the first primary has run. An empty disk is no longer normal then.
+  filled boolean NOT NULL DEFAULT false,
   -- Planned handover: this region shall take over.
   wanted text
 );

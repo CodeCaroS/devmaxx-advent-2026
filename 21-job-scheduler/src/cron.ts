@@ -31,13 +31,14 @@ export function parseCron(text: string): Cron {
   const parts = text.trim().split(/\s+/);
   if (parts.length !== 5) throw new Error('Five fields needed: minute hour day month weekday');
   const [minute, hour, day, month, weekday] = parts;
+  const hours = field(hour, 0, 23);
   return {
     minute: field(minute, 0, 59),
-    hour: field(hour, 0, 23),
+    hour: hours,
     day: field(day, 1, 31),
     month: field(month, 1, 12),
     weekday: new Set([...field(weekday, 0, 7)].map((d) => d % 7)), // 0 and 7 are both Sunday
-    hourly: hour.startsWith('*'),
+    hourly: hours.size === 24,
     anyDay: day === '*',
     anyWeekday: weekday === '*',
   };

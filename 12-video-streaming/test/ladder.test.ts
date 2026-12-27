@@ -25,7 +25,7 @@ test('odd source sizes give even rung sizes (H.264 4:2:0 needs them)', () => {
 });
 
 test('ffmpeg arguments: whitelist, forced demuxer, time cap, aligned keyframes, one run for all rungs', () => {
-  const args = transcodeArgs(planLadder(1280, 720, true), { path: '/w/input', demuxer: 'mov', maxSeconds: 12 }, 2);
+  const args = transcodeArgs(planLadder(1280, 720, true), { path: '/w/input', demuxer: 'mov', maxSeconds: 12, video: 0 }, 2);
   const at = (flag: string) => args[args.indexOf(flag) + 1];
   assert.equal(at('-protocol_whitelist'), 'file');
   assert.ok(args.indexOf('-f') < args.indexOf('-i') && args[args.indexOf('-f') + 1] === 'mov');
@@ -38,7 +38,8 @@ test('ffmpeg arguments: whitelist, forced demuxer, time cap, aligned keyframes, 
 });
 
 test('a source without audio gets no audio mapping', () => {
-  const args = transcodeArgs(planLadder(640, 360, false), { path: 'x', demuxer: 'mov', maxSeconds: 5 }, 1);
+  const args = transcodeArgs(planLadder(640, 360, false), { path: 'x', demuxer: 'mov', maxSeconds: 5, video: 2 }, 1);
+  assert.match(args[args.indexOf('-filter_complex') + 1], /^\[0:2\]split/, 'the stream that was probed');
   assert.equal(args.includes('-c:a'), false);
   assert.equal(args[args.indexOf('-var_stream_map') + 1], 'v:0');
 });

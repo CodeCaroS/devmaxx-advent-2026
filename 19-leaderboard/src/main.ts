@@ -11,7 +11,6 @@ const days = Number(env.SEASON_DAYS ?? 7);
 if (!(days > 0 && days <= MAX_SEASON_DAYS)) throw new Error(`SEASON_DAYS must be above 0 and at most ${MAX_SEASON_DAYS}`);
 const db = await connect(env.DATABASE_URL ?? 'postgres://app:app@localhost:5432/app', SCHEMA);
 const board = connectBoard(env.REDIS_URL ?? 'redis://localhost:6379');
-await board.ready;
 const leaderboard = createLeaderboard(createStore(db, days * 86_400), board, { seasonSeconds: days * 86_400 });
 const syncing = loop('Sync', 1000, () => leaderboard.tick());
 const port = Number(env.PORT ?? 3000);

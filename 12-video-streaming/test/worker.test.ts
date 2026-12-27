@@ -161,3 +161,27 @@ test('one failed upload stops the others; the clean-up runs only after every sta
   assert.equal(calls, 4, 'no new upload is started after the first failure (4 lanes)');
   assert.deepEqual([...stored], [], 'nothing is left behind under the attempt prefix');
 });
+
+test('the database stored the result but its answer got lost: the files of the finished video stay', async (t) => {
+  const { deps, events, stored } = await setup(t);
+  deps.db.finish = async () => { throw new Error('connection lost'); };
+  deps.db.find = async () => ({ status: 'ready', readyAttempt: 1 }) as never;
+  await processJob(deps, job, live());
+  assert.ok(stored.has(`${prefixOf(job)}master.m3u8`));
+  assert.deepEqual(events.filter((e) => /^db:|^remove/.test(e)), [], 'no retry, nothing removed');
+});
+
+test('the database does not answer at all: tried again later, the files stay until then', async (t) => {
+  const { deps, events, stored } = await setup(t);
+  const quiet = console.error;
+  console.error = () => {};
+  t.after(async () => void (console.error = quiet));
+  const { finish } = deps.db;
+  deps.db.finish = deps.db.find = async () => { throw new Error('connection lost'); };
+  await processJob(deps, job, live());
+  assert.ok(stored.has(`${prefixOf(job)}master.m3u8`));
+  assert.ok(events.includes('db:retry 5000'));
+  deps.db.finish = finish;
+  await processJob(deps, { ...job, attempt: 2 }, live());
+  assert.ok(!stored.has(`${prefixOf(job)}master.m3u8`), 'cleaned up by the attempt that succeeded');
+});

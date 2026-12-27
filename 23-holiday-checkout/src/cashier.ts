@@ -12,9 +12,8 @@ export function createCashier(shop: Shop, payments: Payments, { concurrency = 40
   async function handle(due: Due) {
     let outcome;
     try {
-      if (!due.overdue) outcome = await payments.charge(due.id, due.amountCents, due.card);
-      // Too late. But if we ever asked for the money, only the provider knows whether it was taken.
-      else outcome = due.attempt === 1 ? 'cancelled' as const : await payments.cancel(due.id);
+      // Too late? We may have asked for the money before, then only the provider knows whether it was taken.
+      outcome = due.overdue ? await payments.cancel(due.id) : await payments.charge(due.id, due.amountCents, due.card);
       breaker.record(true); // a declined card is a good answer too
     } catch (error) {
       // Paid or not? Unknown. The order keeps its goods and asks again with the same key.
@@ -41,6 +40,8 @@ export function createCashier(shop: Shop, payments: Payments, { concurrency = 40
       }
       return due.length === permits && running.size < concurrency;
     },
+    /** Independent of the provider and of step. true: there may be more. */
+    expire: async () => (await shop.expireUntouched(holdMs, 500)) === 500,
     idle: () => Promise.all(running),
   };
 }

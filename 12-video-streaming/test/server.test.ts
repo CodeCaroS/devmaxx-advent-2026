@@ -28,12 +28,12 @@ async function start(t: { after(fn: () => void): void }, options: { maxBytes?: n
         abort: async () => void log.push('abort'),
       };
     },
-    remove: async () => {},
+    remove: async (_b: string, key: string) => void objects.delete(key),
   } as unknown as Storage;
   const server = createApp({ db, storage, maxBytes: options.maxBytes ?? 1000, partBytes: 100, maxUploads: options.maxUploads ?? 2 });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.closeAllConnections() ?? server.close());
-  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, videos, objects, log };
+  return { db, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, videos, objects, log };
 }
 const post = (base: string, body: BodyInit, query = '') => fetch(`${base}/api/videos${query}`, { method: 'POST', body, duplex: 'half' } as RequestInit);
 
@@ -136,4 +136,25 @@ test('a request target that is not a valid URL gets 400, not a 503 with a stack 
     socket.on('close', () => resolve(text));
   });
   assert.match(answer, /^HTTP\/1\.1 400 /);
+});
+
+test('the answer of the database gets lost: a stored video is accepted, a missing one is removed', async (t) => {
+  const { db, base, videos, objects } = await start(t);
+  const quiet = console.error;
+  console.error = () => {};
+  t.after(() => void (console.error = quiet));
+  const { create, find } = db;
+  db.create = async (...args) => {
+    await create(...args);
+    throw new Error('connection lost');
+  };
+  assert.equal((await post(base, 'film')).status, 202);
+  assert.deepEqual([videos.size, objects.size], [1, 1]);
+  db.create = async () => { throw new Error('connection lost'); };
+  assert.equal((await post(base, 'film')).status, 503);
+  assert.equal(objects.size, 1, 'the second upload is gone');
+  db.find = async () => { throw new Error('connection lost'); };
+  assert.equal((await post(base, 'film')).status, 503);
+  assert.equal(objects.size, 2, 'nobody knows: kept');
+  db.find = find;
 });

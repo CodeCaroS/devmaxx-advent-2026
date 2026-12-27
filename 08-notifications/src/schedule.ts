@@ -41,7 +41,15 @@ export function wallClockToInstant(year: number, month: number, day: number, min
   const before = offsetAt(wall - DAY, timeZone);
   const after = offsetAt(wall + DAY, timeZone);
   const valid = [before, after].map((o) => wall - o).filter((t) => wall - offsetAt(t, timeZone) === t);
-  return valid.length > 0 ? Math.max(...valid) : wall - before;
+  if (valid.length > 0) return Math.max(...valid);
+  // In the gap: the clocks change somewhere between these two instants. Halve the distance until it is found.
+  let [lo, hi] = [wall - after, wall - before];
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (offsetAt(mid, timeZone) === before) lo = mid;
+    else hi = mid;
+  }
+  return hi;
 }
 
 export function parseClock(value: string): number | null {

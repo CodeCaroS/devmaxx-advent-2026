@@ -14,6 +14,8 @@ export function fakeQueueStore() {
   const active = new Map<string, number>();
   const seen = new Map<string, number>();
   let last: number | null = null;
+  let pulse: number | null = null;
+  let skipped = 0;
   let down = false;
   const first = () => [...queue].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0];
   const store: QueueStore & { down: boolean } = {
@@ -21,9 +23,12 @@ export function fakeQueueStore() {
     set down(v) { down = v; },
     async poll(i: PollInput): Promise<PollResult> {
       if (down) throw new Error('Redis down');
+      skipped += Math.max(0, i.now - (pulse ?? i.now) - 5000); // a silence of everybody does not count as waiting
+      pulse = Math.max(pulse ?? i.now, i.now);
+      const waited = i.now - skipped;
       for (const [v, until] of active) if (until <= i.now) active.delete(v);
       if (i.joinScore !== null && !queue.has(i.visitor)) queue.set(i.visitor, Number(i.joinScore));
-      if (queue.has(i.visitor)) seen.set(i.visitor, i.now);
+      if (queue.has(i.visitor)) seen.set(i.visitor, waited);
       if (i.admit) {
         last ??= i.now;
         const n = Math.floor(((i.now - last) * i.ratePerSec) / 1000);
@@ -36,7 +41,7 @@ export function fakeQueueStore() {
             queue.delete(v);
             const s = seen.get(v);
             seen.delete(v);
-            if (s !== undefined && s >= i.now - i.staleMs) {
+            if (s !== undefined && s >= waited - i.staleMs) {
               active.set(v, i.now + i.sessionMs);
               taken++;
             }
@@ -83,7 +88,7 @@ export function fakeSeatDb(clock: () => number, seatCount = 10, price = 5000) {
     async extendHold(customer, ids, ms) {
       await tick();
       const ok = ids.every((id) => { const s = seats.get(id)!; return !s.order && s.held_by === customer && s.until > clock(); });
-      if (ok) for (const id of ids) seats.get(id)!.until = clock() + ms;
+      if (ok) for (const id of ids) seats.get(id)!.until = Math.max(seats.get(id)!.until, clock() + ms);
       return ok;
     },
     async releaseHold(customer, ids) {

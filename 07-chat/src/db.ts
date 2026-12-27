@@ -13,6 +13,8 @@ const toMessage = (row: any): Message => ({
 export async function connectDatabase(url: string): Promise<Store & { close(): Promise<void> }> {
   const pool = new pg.Pool({ connectionString: url, max: 20, connectionTimeoutMillis: 3000, query_timeout: 3000 });
   pool.on('error', (error) => console.error('Database connection lost:', error.message));
+  // The pool does not listen while a connection is in use. Without this, losing it in a transaction would end the process.
+  pool.on('connect', (client) => client.on('error', () => {}));
   // Replicas start together; the advisory lock makes them create the tables one after the other.
   await pool.query(`SELECT pg_advisory_xact_lock(hashtext('chat schema'));
   CREATE TABLE IF NOT EXISTS conversations (

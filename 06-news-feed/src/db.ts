@@ -19,6 +19,8 @@ export async function connectDatabase(url: string, celebrityThreshold: number) {
     idle_in_transaction_session_timeout: 10000,
   });
   pool.on('error', (error) => console.error('Database connection lost:', error.message));
+  // The pool does not listen while a connection is in use. Without this, losing it in a transaction would end the process.
+  pool.on('connect', (client) => client.on('error', () => {}));
   // The advisory lock lets replicas that start together create the tables one after the other.
   await pool.query(`SELECT pg_advisory_xact_lock(hashtext('news-feed schema'));
   CREATE TABLE IF NOT EXISTS accounts (
@@ -47,6 +49,12 @@ export async function connectDatabase(url: string, celebrityThreshold: number) {
     next_follower bigint NOT NULL DEFAULT 0,
     attempts int NOT NULL DEFAULT 0,
     retry_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE IF NOT EXISTS backfills (
+    follower bigint NOT NULL,
+    followee bigint NOT NULL,
+    retry_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (follower, followee)
   )`);
 
   const db: Database = {
@@ -141,8 +149,26 @@ export async function connectDatabase(url: string, celebrityThreshold: number) {
       return rows.map(toPost);
     },
 
+    async oweBackfill(follower, followee) {
+      await pool.query('INSERT INTO backfills (follower, followee) VALUES ($1, $2) ON CONFLICT DO NOTHING', [follower, followee]);
+    },
+
+    async runBackfill(work) {
+      // Moving retry_at claims the row. If the work fails or this worker dies, it is due again in 10 s.
+      const { rows } = await pool.query(
+        `UPDATE backfills SET retry_at = now() + interval '10 seconds' WHERE (follower, followee) =
+           (SELECT follower, followee FROM backfills WHERE retry_at <= now() LIMIT 1 FOR UPDATE SKIP LOCKED)
+         RETURNING follower, followee`,
+      );
+      if (!rows[0]) return false;
+      await work(Number(rows[0].follower), Number(rows[0].followee));
+      await pool.query('DELETE FROM backfills WHERE follower = $1 AND followee = $2', [rows[0].follower, rows[0].followee]);
+      return true;
+    },
+
     async runFanoutBatch(size, work) {
       const client = await pool.connect();
+      let failure: Error | undefined;
       let claimed: number | null = null;
       try {
         await client.query('BEGIN');
@@ -172,16 +198,19 @@ export async function connectDatabase(url: string, celebrityThreshold: number) {
         await client.query('COMMIT');
         return true;
       } catch (error) {
+        failure = error as Error;
         await client.query('ROLLBACK').catch(() => {});
-        // Back off, so one broken job (or a Redis outage) does not make every worker spin on the same row.
-        if (claimed !== null) {
-          await client
+        throw error;
+      } finally {
+        // After an error the connection is thrown away. If the ROLLBACK did not get through, its transaction is still
+        // open, and posts stored on it later would disappear with it although they were answered with 201.
+        client.release(failure);
+        if (failure && claimed !== null) {
+          // Back off, so one broken job (or a Redis outage) does not make every worker spin on the same row.
+          await pool
             .query("UPDATE fanout_jobs SET attempts = attempts + 1, retry_at = now() + LEAST(attempts + 1, 15) * interval '2 seconds' WHERE post_id = $1", [claimed])
             .catch(() => {});
         }
-        throw error;
-      } finally {
-        client.release();
       }
     },
   };

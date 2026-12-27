@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import WebSocket from 'ws';
 import { createHub } from '../src/chat.ts';
@@ -124,4 +124,15 @@ test('HTTP: a conversation needs two different members', async (t) => {
     body: JSON.stringify({ id: 'solo', members: ['alice', 'alice'] }),
   });
   assert.equal(res.status, 400);
+});
+
+test('an upgrade request with an unreadable address is refused and harms nobody else', async (t) => {
+  const s = await start();
+  t.after(s.close);
+  const alice = await s.open('alice');
+  const socket = connect(s.port, '127.0.0.1');
+  socket.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n');
+  const [answer] = await once(socket, 'data');
+  assert.match(String(answer), /^HTTP\/1\.1 404/);
+  assert.equal(alice.ws.readyState, WebSocket.OPEN);
 });

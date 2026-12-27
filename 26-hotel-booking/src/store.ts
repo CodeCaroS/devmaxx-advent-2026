@@ -87,10 +87,10 @@ export function createStore(db: Database, { holdMs = 15 * 60_000 } = {}) {
         return { hotelId, roomTypeIds };
       });
     },
-    /** Every day a new last night comes on sale. */
+    /** Every day a new last night comes on sale. Fills every gap, however long the app was switched off. */
     extendCalendar: async () =>
       void (await db.query(
-        `INSERT INTO nights SELECT id, d, rooms, 0, price_cents FROM room_types, generate_series(current_date + 390, current_date + 400, interval '1 day') d ON CONFLICT DO NOTHING`,
+        `INSERT INTO nights SELECT id, d, rooms, 0, price_cents FROM room_types, generate_series(current_date, current_date + 400, interval '1 day') d ON CONFLICT DO NOTHING`,
       )),
     async setPrice(roomTypeId: number, from: string, to: string, priceCents: number) {
       return (await db.query('UPDATE nights SET price_cents = $4 WHERE room_type_id = $1 AND night >= $2 AND night < $3', [roomTypeId, from, to, priceCents])).rowCount ?? 0;

@@ -12,6 +12,12 @@ function randomEdit(text: string) {
   return chars.join('');
 }
 
+test('half an emoji and NUL become replacement characters, because no database stores them', () => {
+  const doc = new Doc();
+  doc.edit('a\ud83d\0b', 'aaaaaaaa');
+  assert.equal(doc.text(), 'a\uFFFD\uFFFDb');
+});
+
 test('edits: insert, delete, replace, emoji', () => {
   const doc = new Doc();
   for (const text of ['hello', 'help', '', 'a👍b', 'a👎b', 'a👎👎b', 'b']) {

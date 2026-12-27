@@ -15,8 +15,14 @@ test('the container is recognised by its first bytes, not by a name', () => {
   assert.equal(sniffDemuxer(Buffer.alloc(0)), null);
 });
 
+test('a cover picture in front of the film is not taken for the film', () => {
+  const cover = { index: 0, codec_type: 'video', width: 600, height: 600, disposition: { attached_pic: 1 } };
+  const probe = checkProbe({ ...ok, streams: [cover, { index: 1, codec_type: 'audio' }, { ...ok.streams[0], index: 2 }] }, limits);
+  assert.deepEqual([probe.videoIndex, probe.width], [2, 1280]);
+});
+
 test('a normal video passes and reports size and audio', () => {
-  assert.deepEqual(checkProbe(ok, limits), { durationSeconds: 12.5, width: 1280, height: 720, hasAudio: true });
+  assert.deepEqual(checkProbe(ok, limits), { videoIndex: 0, durationSeconds: 12.5, width: 1280, height: 720, hasAudio: true });
   assert.equal(checkProbe({ ...ok, streams: [ok.streams[0]] }, limits).hasAudio, false);
 });
 

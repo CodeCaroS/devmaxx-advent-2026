@@ -134,9 +134,18 @@ test('the hold is stretched before payment, so a slow payment cannot lose the se
   assert.ok(seats.get(1)!.order);
 });
 
+test('starting to pay never makes a hold shorter', async () => {
+  const { shop, pay, seats } = setup();
+  const { holdUntil } = await shop.hold('a', [1]);
+  pay.state.failBeforeCharge = 1;
+  await fails(shop.buy('a', 'key-0001', [1]), 502, 'payment_unavailable');
+  assert.equal(seats.get(1)!.until, holdUntil);
+});
+
 test('payment succeeded, but the seat is gone meanwhile: refund, not a double sale', async () => {
   const { shop, pay, clock, seats } = setup();
   await shop.hold('a', [1, 2]);
+  clock.tick(290_000); // paying at the last moment
   // The provider takes longer than the stretched hold; b grabs seat 2 in the meantime.
   pay.state.latency = async () => {
     clock.tick(61_000);
@@ -154,6 +163,7 @@ test('payment succeeded, but the seat is gone meanwhile: refund, not a double sa
 test('payment succeeded, hold ran out, but nobody took the seat: the customer keeps it', async () => {
   const { shop, pay, clock, seats } = setup();
   await shop.hold('a', [1]);
+  clock.tick(290_000); // paying at the last moment
   pay.state.latency = async () => clock.tick(61_000);
   assert.equal((await shop.buy('a', 'key-0001', [1])).status, 'paid');
   assert.ok(seats.get(1)!.order);
@@ -163,6 +173,7 @@ test('payment succeeded, hold ran out, but nobody took the seat: the customer ke
 test('refund fails once (provider down): the retry finishes the refund and still charges nothing more', async () => {
   const { shop, pay, clock, orders } = setup();
   await shop.hold('a', [1]);
+  clock.tick(290_000); // paying at the last moment
   pay.state.latency = async () => {
     clock.tick(61_000);
     await shop.hold('b', [1]);

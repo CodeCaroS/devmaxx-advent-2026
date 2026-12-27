@@ -63,6 +63,7 @@ Moderation mit `Authorization: Bearer <MOD_TOKEN>`: `DELETE /rooms/:raum/message
 - **Wer nicht mitkommt, wird getrennt.** Sonst wächst der Speicher der App für ein einziges schlechtes Handynetz. Der Browser verbindet sich neu und holt den Rest.
 - **Nicht alle gleichzeitig zurück.** Nach einem Ausfall warten die Browser zufällig lange. Sonst fällt der nächste Server auch um.
 - **Löschen ist auch ein Ereignis.** So verschwindet eine Nachricht bei allen, auch bei denen, die gerade weg waren.
+- **Doppelt gesendet, einmal gezeigt.** Jede Nachricht hat einen Schlüssel, den Redis eine Stunde kennt. War ein Browser länger weg, schickt er Unbestätigtes nicht noch einmal, sondern sagt es.
 - **Langsamer Modus je Verbindung:** drei Nachrichten am Stück, dann eine je Sekunde.
 
 ## Messung

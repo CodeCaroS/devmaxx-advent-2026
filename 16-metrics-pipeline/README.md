@@ -66,7 +66,7 @@ Ohne Docker: `npm test`. Die Tests gegen Postgres und Redis werden dann überspr
 - **Späte Punkte** brauchen keinen Sonderweg: Sie erhöhen einfach ihre alte Minute und Stunde. Älter als 7 Tage wird abgelehnt, weil ohne Rohdaten eine Wiederholung nicht mehr erkennbar wäre.
 - **Mittelwerte aus Summe und Anzahl.** Den Durchschnitt von Durchschnitten zu bilden wäre falsch, sobald Minuten verschieden viele Punkte haben. Ein Test vergleicht alle drei Tabellen.
 - **Tagespartitionen für Rohdaten.** Alte Tage verschwinden mit `DROP TABLE`. Aufbewahrt werden Rohdaten 7 Tage, Minuten 30 Tage, Stunden unbegrenzt.
-- **Prüfen am Eingang.** Ein Bericht, den Postgres nie annimmt, würde den Writer für immer blockieren. Deshalb kommt er gar nicht erst in den Puffer.
+- **Prüfen am Eingang.** Ein Bericht, den Postgres nie annimmt, würde den Writer für immer blockieren. Deshalb kommt er gar nicht erst in den Puffer. Dazu gehören auch Werte über 1e100: Einzeln passen sie in die Spalte, ihre Summe über eine Minute nicht mehr.
 
 ## Messung
 

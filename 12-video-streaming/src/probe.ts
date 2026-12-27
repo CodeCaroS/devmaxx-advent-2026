@@ -4,7 +4,8 @@ import { runTool, type Tool } from './run.ts';
 export class Rejected extends Error {}
 
 export type Limits = { maxSeconds: number; maxSide: number };
-export type Probe = { durationSeconds: number; width: number; height: number; hasAudio: boolean };
+/** videoIndex: the film among the streams of the file. A cover picture is a video stream too and can come first. */
+export type Probe = { videoIndex: number; durationSeconds: number; width: number; height: number; hasAudio: boolean };
 
 // The file name is never trusted. The first bytes pick one demuxer, and ffprobe then has to agree that
 // it holds real video. Forcing the demuxer keeps ffmpeg's text-based formats (HLS or concat playlists
@@ -16,7 +17,7 @@ export function sniffDemuxer(head: Buffer): 'mov' | 'matroska' | 'avi' | null {
   return null;
 }
 
-type Stream = { codec_type?: string; width?: number; height?: number; disposition?: { attached_pic?: number }; side_data_list?: { rotation?: number }[]; tags?: { rotate?: string } };
+type Stream = { index?: number; codec_type?: string; width?: number; height?: number; disposition?: { attached_pic?: number }; side_data_list?: { rotation?: number }[]; tags?: { rotate?: string } };
 
 /** Turns ffprobe's JSON into what the worker needs, or says why the file cannot become a stream. */
 export function checkProbe(json: { streams?: Stream[]; format?: { duration?: string } }, limits: Limits): Probe {
@@ -30,7 +31,7 @@ export function checkProbe(json: { streams?: Stream[]; format?: { duration?: str
   const durationSeconds = Number(json.format?.duration);
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) throw new Rejected('The file has no usable duration');
   if (durationSeconds > limits.maxSeconds) throw new Rejected(`Video is longer than ${limits.maxSeconds} s`);
-  return { durationSeconds, width, height, hasAudio: streams.some((s) => s.codec_type === 'audio') };
+  return { videoIndex: video.index ?? streams.indexOf(video), durationSeconds, width, height, hasAudio: streams.some((s) => s.codec_type === 'audio') };
 }
 
 export async function probeFile(path: string, demuxer: string, limits: Limits, tool: Tool = runTool): Promise<Probe> {

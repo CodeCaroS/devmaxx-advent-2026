@@ -29,7 +29,7 @@ async function start(t: TestContext) {
     await db.close();
   });
   const store = createStore(db, WEEK);
-  return { db, board, store, wipe, leaderboard: createLeaderboard(store, board, { seasonSeconds: WEEK, page: 100 }) };
+  return { db, board, redis, store, wipe, leaderboard: createLeaderboard(store, board, { seasonSeconds: WEEK, page: 100 }) };
 }
 
 test('top, own rank and neighbours', options, async (t) => {
@@ -92,4 +92,64 @@ test('a new season starts empty, the old one can still be read', options, async 
   await leaderboard.tick();
   assert.equal((await leaderboard.top(String(season - 1), 10, 0)).rows[0].player, 'last second');
   await assert.rejects(leaderboard.top(String(season + 1), 10, 0), { status: 404 });
+});
+
+test('Redis is emptied while the ranking is being brought up to date: a part is never taken for the whole', options, async (t) => {
+  const { board, db, store, wipe } = await start(t);
+  const season = await store.season();
+  await db.query(`INSERT INTO scores SELECT $1, 'p' || n, n, now() - interval '1 hour' FROM generate_series(1, 1000) n`, [season]);
+  // Wipes at every moment of a round: before, between and after the steps.
+  for (let at = 1; at <= 6; at++) {
+    let step = 0;
+    const strike = async <T>(result: Promise<T>) => {
+      const value = await result;
+      if (++step === at) await wipe();
+      return value;
+    };
+    const shaky = { ...store, now: () => strike(store.now()), changedSince: (...args: Parameters<typeof store.changedSince>) => strike(store.changedSince(...args)) };
+    const leaderboard = createLeaderboard(shaky, board, { seasonSeconds: WEEK, page: 300 });
+    await leaderboard.tick().catch(() => {});
+    assert.equal((await leaderboard.top('current', 1, 0)).total, 1000, `wiped at step ${at}`);
+    await createLeaderboard(store, board, { seasonSeconds: WEEK }).tick();
+  }
+});
+
+test('Redis is full: old seasons give way, the running one goes on', options, async (t) => {
+  const { board, redis, db, store, wipe } = await start(t);
+  const leaderboard = createLeaderboard(store, board, { seasonSeconds: WEEK });
+  const season = await store.season();
+  await db.query(`INSERT INTO scores SELECT s, 'player-with-a-long-name-' || n, n, now() - interval '1 hour' FROM generate_series(1, 30000) n, unnest(ARRAY[$1::int - 3, $1::int - 2]) s`, [season]);
+  await leaderboard.submit('ann', 10);
+  await leaderboard.tick();
+  const { maxmemory } = await redis.configGet('maxmemory');
+  const used = async () => Number(/used_memory:(\d+)/.exec(await redis.info('memory'))![1]);
+  const before = await used();
+  await leaderboard.top(String(season - 2), 1, 0);
+  const after = await used();
+  const quiet = console.error;
+  console.error = () => {};
+  t.after(() => void (console.error = quiet));
+  try {
+    await redis.configSet('maxmemory', String(Math.ceil(after + (after - before) / 2))); // no room for a second old season
+    await assert.rejects(leaderboard.top(String(season - 3), 1, 0), { status: 503 });
+    assert.equal((await board.top(season - 3, 1)).total, 0, 'the half board is gone');
+    await redis.configSet('maxmemory', String(1)); // nothing can be written any more
+    await store.submit('bob', 20);
+    await assert.rejects(leaderboard.tick(), /OOM/);
+    assert.equal(await board.synced(season - 2), null);
+  } finally {
+    await redis.configSet('maxmemory', maxmemory);
+  }
+  await leaderboard.tick();
+  assert.equal((await leaderboard.top('current', 1, 0)).rows[0].player, 'bob');
+  await wipe();
+});
+
+test('Redis hangs: a score is accepted all the same, within a moment', options, async (t) => {
+  const { leaderboard, redis, db } = await start(t);
+  await redis.sendCommand(['CLIENT', 'PAUSE', '2500', 'ALL']);
+  const began = Date.now();
+  assert.equal((await leaderboard.submit('ann', 10)).improved, true);
+  assert.ok(Date.now() - began < 2000);
+  assert.equal((await db.query('SELECT 1 FROM scores')).rowCount, 1);
 });

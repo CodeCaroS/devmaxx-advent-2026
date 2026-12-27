@@ -87,7 +87,7 @@ WebSocket-Aufbau: `401` ohne gültiges Token, `403` bei fremdem `Origin`, `503` 
 - **Stand zugestellt/gelesen:** Je Mitglied und Gespräch, nur vorwärts (`GREATEST`), nie über die neueste `seq` hinaus (`LEAST`). Gelesen schließt zugestellt ein.
 - **Mitgliedschaft:** Wird bei jedem `send`, jedem `sync` und jedem HTTP-Abruf geprüft. Nichtmitglied und unbekanntes Gespräch sehen gleich aus.
 - **Herzschlag:** Alle `HEARTBEAT_MS` (15 s) ein Ping. Wer auf den vorigen keinen Pong geschickt hat, wird beendet (Tunnel, ausgeschaltetes Handy). nginx schließt stille Verbindungen nach 60 s.
-- **Gegendruck:** Liegen mehr als 1 MiB ungesendet im Socket, wird die Verbindung mit Code 1013 geschlossen, statt Speicher aufzubauen. Das ist gefahrlos, weil der Client beim Wiederverbinden aus der Datenbank aufholt.
+- **Gegendruck:** Liegen mehr als 1 MiB ungesendet im Socket, egal ob Nachrichten oder Antworten, wird die Verbindung mit Code 1013 geschlossen, statt Speicher aufzubauen. Das ist gefahrlos, weil der Client beim Wiederverbinden aus der Datenbank aufholt.
 - **Eingabegrenzen:** Frame höchstens 16 KiB (Code 1009 darüber), Text höchstens 4.000 Zeichen und ohne NUL-Zeichen (Postgres kann es nicht speichern), höchstens 50 Gespräche je Verbindung, 10.000 Verbindungen je Instanz, 2 bis 50 verschiedene Mitglieder. Nur Textframes.
 - **Origin:** Ist ein `Origin` gesetzt, muss er in `ALLOWED_ORIGINS` stehen. Ohne `Origin` (kein Browser) kommt man durch, das Token zählt.
 - **Identität:** Token `user.ablauf.signatur` mit HMAC-SHA256 (`node:crypto`), eine Stunde gültig, Vergleich mit `timingSafeEqual`. Das Token steht beim WebSocket in der URL, weil Browser dort keine Header setzen können; nginx schreibt kein Zugriffslog.

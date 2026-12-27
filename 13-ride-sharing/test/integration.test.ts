@@ -52,6 +52,13 @@ test('geo: newest ping wins, borders and the 180th meridian, stale drivers disap
     assert.deepEqual(ids(await geo.search(12.5, 22.5, 500, 10)), [id('o')]);
   });
 
+  await t.test('many stale drivers in front do not hide a fresh one', async () => {
+    for (let i = 0; i < 30; i++) await geo.ping(id(`gone${i}`), 40 + i / 1e6, 40, now);
+    await sleep(500);
+    await geo.ping(id('here'), 40.001, 40, now);
+    assert.deepEqual(ids(await geo.search(40, 40, 500, 2)), [id('here')]);
+  });
+
   await t.test('cell border: found from both sides', async () => {
     const border = 140 - MAX_LAT;
     await geo.ping(id('south'), border - 0.0002, 30, now);

@@ -56,6 +56,22 @@ Disallow: /
   assert.equal(isAllowed(parseRobots(text, 'unknownbot'), '/index.html'), false);
 });
 
+test('robots.txt: wildcards and end anchor in every position', () => {
+  const blocked = (rule: string, path: string) => !isAllowed(parseRobots(`User-agent: *\nDisallow: ${rule}`, 'x'), path);
+  for (const [rule, path, expected] of [
+    ['/a$', '/a', true], ['/a$', '/ab', false], ['/*.pdf$', '/x/y.pdf', true], ['/*.pdf$', '/x.pdf?a=1', false], ['/*.pdf', '/x.pdf?a=1', true],
+    ['/a*b*c', '/a-b-c-d', true], ['/a*b*c', '/a-c-b', false], ['/a*$', '/abc', true], ['*', '/x', true], ['/*ab$', '/abab', true], ['/a*a$', '/a', false],
+    ['/a**b$', '/ab', true], ['/a.c', '/abc', false], ['/*x*x$', '/x', false], ['/*x*x$', '/xx', true],
+  ] as const) assert.equal(blocked(rule, path), expected, `${rule} on ${path}`);
+});
+
+test('robots.txt: a hostile pattern cannot keep the crawler busy', () => {
+  const robots = parseRobots(`User-agent: *\nDisallow: /${'*a'.repeat(200)}*b$`, 'x');
+  const began = performance.now();
+  assert.equal(isAllowed(robots, `/${'a'.repeat(2000)}`), true);
+  assert.ok(performance.now() - began < 100);
+});
+
 test('robots.txt: a tie goes to Allow, an empty file and no group allow everything, merged groups', () => {
   const tie = parseRobots('User-agent: *\nDisallow: /a\nAllow: /a\n', 'x');
   assert.equal(isAllowed(tie, '/a'), true);

@@ -47,6 +47,24 @@ test('a lost lease stops the job, and its result is not reported', async () => {
   assert.deepEqual(queue.log, ['done 2']);
 });
 
+test('the database is silent: the job stops when its lease is over, not before', async () => {
+  const queue = fakeQueue([job('1', 'long')]);
+  const began = performance.now();
+  let stoppedAfter = 0;
+  const long = (_p: object, { signal }: { signal: AbortSignal }) => new Promise<void>((_, reject) => {
+    signal.addEventListener('abort', () => ((stoppedAfter = performance.now() - began), reject(signal.reason)));
+  });
+  const worker = createWorker(queue, { long }, { name: 'w', concurrency: 5, leaseMs: 300 });
+  await worker.claim();
+  await new Promise((r) => setTimeout(r, 150));
+  await worker.heartbeat();
+  queue.heartbeat = async () => { throw new Error('connect ECONNREFUSED'); };
+  await assert.rejects(worker.heartbeat());
+  await worker.idle();
+  assert.ok(stoppedAfter > 400 && stoppedAfter < 800, `${stoppedAfter}`);
+  assert.deepEqual([queue.log, worker.running()], [[], 0]);
+});
+
 test('waiting times grow, stay within an hour and are spread', () => {
   assert.equal(backoffMs(1, () => 1), 1000);
   assert.equal(backoffMs(1, () => 0), 500);

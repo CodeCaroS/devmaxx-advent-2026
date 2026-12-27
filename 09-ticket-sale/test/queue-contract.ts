@@ -51,11 +51,23 @@ export function queueContract(label: string, makeStore: () => Promise<QueueStore
   test(`${label}: someone who stopped polling is skipped`, { skip }, async () => {
     const s = await makeStore();
     await poll(s, 'ghost', T0, { score: 1, admit: false });
-    await poll(s, 'alive', T0 + 40_000, { score: 2, admit: false });
+    for (let t = 0; t <= 40_000; t += 4000) await poll(s, 'alive', T0 + t, { score: 2, admit: false });
     await poll(s, 'alive', T0 + 40_000); // clock starts
     const r = await poll(s, 'alive', T0 + 41_000);
     assert.notEqual(r.activeUntil, null);
     assert.equal((await poll(s, 'ghost', T0 + 41_000, { admit: false })).rank, null);
+  });
+
+  test(`${label}: an outage in which nobody could poll costs nobody the place`, { skip }, async () => {
+    const s = await makeStore();
+    for (let i = 0; i < 5; i++) await poll(s, `v${i}`, T0, { score: i, admit: false });
+    const back = T0 + 120_000;
+    await poll(s, 'v4', back, { admit: false }); // the last one is the first to come back
+    await poll(s, 'v4', back);
+    await poll(s, 'v4', back + 200); // two slots
+    const states = await Promise.all([0, 1, 2, 3, 4].map((i) => poll(s, `v${i}`, back + 300, { admit: false })));
+    assert.deepEqual(states.map((x) => x.activeUntil !== null), [true, true, false, false, false]);
+    assert.equal(states[2].rank, 0);
   });
 
   test(`${label}: before the start nobody is admitted`, { skip }, async () => {

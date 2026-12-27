@@ -1,13 +1,21 @@
 import { createClient, defineScript } from 'redis';
 import type { PollInput, PollResult, QueueStore } from './waiting-room.ts';
 
-// Waiting room in Redis: queue (score = place), active (score = admission end), seen (score = last poll), pace (last admit time).
+// Waiting room in Redis: queue (score = place), active (score = admission end), seen (score = last poll in waiting time), pace (last admit time),
+// pulse (last poll of anybody, and how much time does not count as waiting time).
 // One script does join, admission and lookup, so a poll is one round trip and the admission logic cannot interleave.
 const POLL = `
 local now, rate, max, session, stale = tonumber(ARGV[2]), tonumber(ARGV[5]), tonumber(ARGV[6]), tonumber(ARGV[7]), tonumber(ARGV[8])
 redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
+-- In a running sale somebody polls all the time. A silence of more than 5 s means nobody could, because Redis or the
+-- app was away. That time does not count, or everybody in the queue would be "gone" and the front would lose its place.
+local beat = redis.call('HMGET', KEYS[5], 'last', 'skipped')
+local before, skipped = tonumber(beat[1]) or now, tonumber(beat[2]) or 0
+skipped = skipped + math.max(0, now - before - 5000)
+redis.call('HSET', KEYS[5], 'last', math.max(before, now), 'skipped', skipped)
+local waited = now - skipped
 if ARGV[3] ~= '' then redis.call('ZADD', KEYS[1], 'NX', ARGV[3], ARGV[1]) end
-if redis.call('ZSCORE', KEYS[1], ARGV[1]) then redis.call('ZADD', KEYS[3], now, ARGV[1]) end
+if redis.call('ZSCORE', KEYS[1], ARGV[1]) then redis.call('ZADD', KEYS[3], waited, ARGV[1]) end
 if ARGV[4] == '1' then
   redis.call('SET', KEYS[4], now, 'NX')
   local last = tonumber(redis.call('GET', KEYS[4]))
@@ -22,7 +30,7 @@ if ARGV[4] == '1' then
       local seen = redis.call('ZSCORE', KEYS[3], popped[1])
       redis.call('ZREM', KEYS[3], popped[1])
       -- Someone who closed the tab must not take a slot from someone who is still there.
-      if seen and tonumber(seen) >= now - stale then
+      if seen and tonumber(seen) >= waited - stale then
         redis.call('ZADD', KEYS[2], now + session, popped[1])
         taken = taken + 1
       end
@@ -46,11 +54,11 @@ export function connectRedisStore(url: string, prefix = 'sale:', timeoutMs = 500
     socket: { connectTimeout: 1000, reconnectStrategy: (retries) => Math.min(100 * 2 ** retries, 2000) },
     scripts: {
       saleLobby: defineScript({
-        NUMBER_OF_KEYS: 4,
+        NUMBER_OF_KEYS: 5,
         SCRIPT: POLL,
         // The prefix travels as an argument: node-redis shares script definitions between clients, so a closure over it would leak across clients.
         parseCommand(parser, prefix: string, input: PollInput) {
-          for (const name of ['queue', 'active', 'seen', 'pace']) parser.pushKey(prefix + name);
+          for (const name of ['queue', 'active', 'seen', 'pace', 'pulse']) parser.pushKey(prefix + name);
           parser.push(input.visitor, String(input.now), input.joinScore ?? '', input.admit ? '1' : '0');
           parser.push(String(input.ratePerSec), String(input.maxActive), String(input.sessionMs), String(input.staleMs));
         },

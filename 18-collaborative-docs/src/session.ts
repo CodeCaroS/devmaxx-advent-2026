@@ -57,6 +57,9 @@ export class Session {
     if (message.t === 'init') {
       this.doc = Doc.from(message.snapshot);
       this.seq = message.seq;
+      // The new copy knows nothing of what is still waiting here. What it already contains is stored and will not come back.
+      this.outbox = this.outbox.filter((b) => !b.ops.every((op) => this.doc.includes(op)));
+      for (const { ops } of this.outbox) ops.forEach((op) => this.doc.apply(op));
     } else if (message.t === 'batches') {
       for (const { seq, site, n, ops } of message.batches) {
         if (seq <= this.seq) continue;

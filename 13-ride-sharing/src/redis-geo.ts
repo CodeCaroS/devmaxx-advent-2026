@@ -41,17 +41,27 @@ redis.call('ZADD', 'seen', now, ARGV[1])
 return 1`;
 
 // KEYS = cells to look at; ARGV = lon, lat, radius in m, count, stale ms.
-// Replies a flat list: id, distance, id, distance ...
+// Replies a flat list: id, distance, id, distance ... The nearest of a cell can all be stale until the sweep
+// removes them, so it looks further until it has enough fresh ones or the cell has no more.
 const SEARCH = `${NOW}
 local out = {}
+local want = tonumber(ARGV[4])
 for _, cell in ipairs(KEYS) do
-  local found = redis.call('GEOSEARCH', cell, 'FROMLONLAT', ARGV[1], ARGV[2], 'BYRADIUS', ARGV[3], 'm', 'ASC', 'COUNT', ARGV[4], 'WITHDIST')
-  for _, hit in ipairs(found) do
-    local seen = redis.call('ZSCORE', 'seen', hit[1])
-    if seen and tonumber(seen) >= now - tonumber(ARGV[5]) then
-      out[#out + 1] = hit[1]
-      out[#out + 1] = hit[2]
+  local count = want
+  local fresh, found
+  repeat
+    fresh = {}
+    found = redis.call('GEOSEARCH', cell, 'FROMLONLAT', ARGV[1], ARGV[2], 'BYRADIUS', ARGV[3], 'm', 'ASC', 'COUNT', count, 'WITHDIST')
+    for _, hit in ipairs(found) do
+      local seen = redis.call('ZSCORE', 'seen', hit[1])
+      if seen and tonumber(seen) >= now - tonumber(ARGV[5]) then fresh[#fresh + 1] = hit end
     end
+    local more = #found == count and #fresh < want
+    count = count * 4
+  until not more
+  for _, hit in ipairs(fresh) do
+    out[#out + 1] = hit[1]
+    out[#out + 1] = hit[2]
   end
 end
 return out`;
@@ -113,8 +123,7 @@ export function connectRedis(url: string, opts: { cellDeg: number; staleMs: numb
     },
     async search(lat, lon, radiusM, limit) {
       const cells = coverCells(lat, lon, radiusM, opts.cellDeg);
-      // Twice the count: a few of the nearest can be stale and get dropped before the sweep removes them.
-      const flat = (await run(SEARCH, cells, [normLon(lon), lat, radiusM, limit * 2, opts.staleMs])) as string[];
+      const flat = (await run(SEARCH, cells, [normLon(lon), lat, radiusM, limit, opts.staleMs])) as string[];
       const found: Nearby[] = [];
       for (let i = 0; i < flat.length; i += 2) found.push({ id: flat[i], distanceM: Number(flat[i + 1]) });
       return found.sort((a, b) => a.distanceM - b.distanceM).slice(0, limit);

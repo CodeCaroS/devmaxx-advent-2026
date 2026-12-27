@@ -81,6 +81,18 @@ test('a due schedule becomes one job, though five workers plan at once; missed t
   assert.ok((await queue.schedules())[0].nextAt > new Date());
 });
 
+test('the same schedule set again keeps a run that is due; a changed one starts anew', options, async (t) => {
+  const { db, queue } = await start(t);
+  const report = { name: 'report', cron: '0 3 * * *', zone: 'UTC', handler: 'report', payload: {} };
+  await queue.setSchedule(report);
+  const { rows } = await db.query(`UPDATE schedules SET next_at = date_trunc('minute', now()) - interval '5 minutes' RETURNING next_at`);
+  assert.deepEqual(await queue.setSchedule({ ...report, payload: { v: 2 } }), rows[0].next_at);
+  assert.equal(await queue.plan(), 1);
+  assert.deepEqual((await db.query('SELECT payload FROM jobs')).rows, [{ payload: { v: 2 } }]);
+  await db.query(`UPDATE schedules SET next_at = now() - interval '5 minutes'`);
+  assert.ok((await queue.setSchedule({ ...report, cron: '0 4 * * *' })) > new Date());
+});
+
 test('crash right after the work: done twice, delivered once', options, async (t) => {
   const { db, queue } = await start(t);
   const { id } = await queue.enqueue({ handler: 'email', payload: { to: 'ann' } });

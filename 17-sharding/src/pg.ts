@@ -20,6 +20,8 @@ export async function connect(url: string, schema: string, max = 10, attempts = 
     query_timeout: 10_000,
   });
   pool.on('error', (error) => console.error('Database connection lost:', error.message));
+  // The pool does not listen while a connection is in use. Without this, losing it in a transaction would end the process.
+  pool.on('connect', (client) => client.on('error', () => {}));
   const db: Database = {
     query: (sql, params) => pool.query(sql, params),
     async tx(work) {

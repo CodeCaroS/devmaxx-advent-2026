@@ -95,3 +95,20 @@ test('after recovery the shared store is the truth again', async () => {
   tick(1_000);
   assert.equal(await store.get('a'), null, 'local entries were dropped');
 });
+
+test('a value whose write hangs in the shared store is not kept locally if it was deleted meanwhile', async () => {
+  let fail!: () => void;
+  const hanging: Store = {
+    get: async () => { throw new Error('down'); },
+    set: () => new Promise((_, reject) => (fail = () => reject(new Error('timeout')))),
+    del: async () => { throw new Error('down'); },
+  };
+  const { store } = withLocalFallback(hanging, { maxEntries: 10, ttlMs: 5_000, retryAfterMs: 1_000 });
+  const old = store.set('price', '100', 60_000);
+  await store.del('price'); // the price changed
+  fail();
+  await old;
+  assert.equal(await store.get('price'), null);
+  await store.set('price', '200', 60_000);
+  assert.equal(await store.get('price'), '200');
+});

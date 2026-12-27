@@ -158,3 +158,29 @@ test('Redis down: the ride stays requested and is retried after the lease', asyn
   await matcher.tick();
   assert.equal((await rides.get(ride.id))!.status, 'offered');
 });
+
+test('rush hour: the ten nearest drivers all have a ride, the free one behind them gets the offer', async () => {
+  const { driver, request, matcher, rides } = setup();
+  for (let i = 0; i < 25; i++) {
+    await driver(`busy-${i}`, 50 + i);
+    const ride = await request(`r${i}`);
+    await matcher.tick();
+    assert.equal(typeof (await rides.accept(ride.id, `busy-${i}`)), 'object');
+  }
+  await driver('free', 300);
+  const ride = await request();
+  await matcher.tick();
+  assert.equal((await rides.get(ride.id))!.offeredDriver, 'free');
+});
+
+test('ten drivers with an open offer of another ride do not hide the free one either', async () => {
+  const { driver, request, matcher, rides, claims } = setup();
+  for (let i = 0; i < 12; i++) {
+    await driver(`asked-${i}`, 50 + i);
+    await claims.claim(`asked-${i}`, 'another-ride', 10_000);
+  }
+  await driver('free', 700);
+  const ride = await request();
+  await matcher.tick();
+  assert.equal((await rides.get(ride.id))!.offeredDriver, 'free');
+});

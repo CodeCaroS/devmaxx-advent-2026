@@ -64,6 +64,39 @@ test('a new shard joins while two instances write: every answered write is there
   assert.deepEqual(dist.map((d) => d.orders === 0), [true, false, false, false]);
 });
 
+test('orders that change all the time do not stop their bucket from moving', options, async (t) => {
+  const { cluster, apps } = await start(t);
+  const bucket = bucketOf('alice');
+  const hot = await Promise.all([1, 2, 3].map(() => apps[0].create('alice', 1)));
+  let running = true;
+  const writers = Array.from({ length: 16 }, async (_, w) => {
+    for (let i = 0; running; i++) await apps[w % 2].setStatus(hot[i % 3].id, `v${w}-${i}`);
+  });
+  let source = (await cluster.owners()).get(bucket)!;
+  try {
+    for (let i = 0; i < 60; i++) {
+      const target = source === 's3' ? 's0' : 's3';
+      await moveBucket(cluster, { bucket, source, target });
+      source = target;
+    }
+  } finally {
+    running = false;
+    await Promise.all(writers);
+  }
+  assert.equal((await apps[0].byCustomer('alice', 10)).length, 3);
+});
+
+test('a failed check leaves the bucket writable where it was', options, async (t) => {
+  const { cluster, apps: [orders] } = await start(t);
+  const bucket = bucketOf('alice');
+  const source = (await cluster.owners()).get(bucket)!;
+  const order = await orders.create('alice', 500);
+  const target = cluster.shards.get('s3')!;
+  const damage = async (step: string) => void (step === 'frozen' && (await target.query("UPDATE orders SET status = 'damaged' WHERE bucket = $1", [bucket])));
+  await assert.rejects(moveBucket(cluster, { bucket, source, target: 's3' }, { onStep: damage }), /copy differs/);
+  assert.equal((await orders.setStatus(order.id, 'packed'))?.status, 'packed');
+});
+
 for (const crashAt of ['copying', 'caught up', 'frozen', 'directory', 'given up', 'active']) {
   test(`crash after "${crashAt}": never two owners, and the next run finishes the move`, options, async (t) => {
     const { cluster, apps: [orders] } = await start(t);

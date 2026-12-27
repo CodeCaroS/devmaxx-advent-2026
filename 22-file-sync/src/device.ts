@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { chunkFile, sha256, type Chunk } from './chunker.ts';
 import { conflictPath, validPath } from './paths.ts';
@@ -16,21 +16,30 @@ interface State {
   cursor: number;
   /** What this device and the server last agreed on. */
   files: Record<string, Known>;
+  /** Changes of others that could not be applied yet. One bad file must not hold up all the others. */
+  waiting: Record<string, FileVersion>;
 }
+/** The server cannot be reached or is in trouble: that is no fault of a single file. */
+class ServerDown extends Error {}
 const STATE = '.sync-state.json';
 
 /** Keeps one folder in step with the server. */
 export function createDevice({ root, server, account, name }: { root: string; server: string; account: string; name: string }) {
   const base = `${server}/${account}`;
-  const state = { cursor: 0, files: Object.create(null) } as State;
+  const state = { cursor: 0, files: Object.create(null), waiting: Object.create(null) } as State;
   const traffic = { sent: 0, received: 0 };
   let loaded = false;
 
+  async function request(path: string, init?: RequestInit) {
+    const res = await fetch(base + path, init).catch((e) => Promise.reject(new ServerDown(`${path}: ${e.cause?.message ?? e.message}`)));
+    if (res.status >= 500) throw new ServerDown(`${path}: ${res.status}`);
+    return res;
+  }
   async function call(method: string, path: string, body?: object) {
     const text = body && JSON.stringify(body);
-    const res = await fetch(base + path, { method, headers: text ? { 'content-type': 'application/json' } : {}, body: text });
-    const answer = (await res.json()) as any;
-    if (res.status >= 500 || res.status === 400) throw new Error(`${path}: ${res.status} ${answer.error}`);
+    const res = await request(path, { method, headers: text ? { 'content-type': 'application/json' } : {}, body: text });
+    const answer = (await res.json().catch(() => ({}))) as any;
+    if (res.status === 400 || res.status === 413) throw new Error(`${path}: ${res.status} ${answer.error}`);
     return { status: res.status, body: answer };
   }
 
@@ -42,6 +51,7 @@ export function createDevice({ root, server, account, name }: { root: string; se
       const saved = JSON.parse(text) as State;
       state.cursor = saved.cursor;
       Object.assign(state.files, saved.files);
+      Object.assign(state.waiting, saved.waiting);
     }
     loaded = true;
   }
@@ -103,7 +113,7 @@ export function createDevice({ root, server, account, name }: { root: string; se
         const here = local.get(hash);
         let data = here ? await readPiece(here.path, here.chunk).catch(() => null) : null;
         if (!data) {
-          const res = await fetch(`${base}/chunks/${hash}`);
+          const res = await request(`/chunks/${hash}`);
           if (!res.ok) throw new Error(`Chunk ${hash}: ${res.status}`);
           data = Buffer.from(await res.arrayBuffer());
           if (sha256(data) !== hash) throw new Error(`Chunk ${hash} is damaged`);
@@ -120,8 +130,25 @@ export function createDevice({ root, server, account, name }: { root: string; se
     }
   }
 
+  const moveAside = (path: string) => rename(join(root, path), join(root, conflictPath(path, name, new Date())));
+
+  async function removeIfEmpty(folder: string): Promise<boolean> {
+    for (const entry of await readdir(folder, { withFileTypes: true })) if (!entry.isDirectory() || !(await removeIfEmpty(join(folder, entry.name)))) return false;
+    return rmdir(folder).then(() => true, () => false);
+  }
+  /** A file is to go where a folder is: empty folders do not matter, anything else gets a conflict name. */
+  async function makeRoom(path: string) {
+    const info = await lstat(join(root, path)).catch(() => null);
+    if (!info || info.isFile()) return;
+    if (info.isDirectory() && (await removeIfEmpty(join(root, path)))) return;
+    await moveAside(path);
+  }
+
   /** The folder may contain links. Nothing the server names may be written outside of root. */
   async function safeFolder(path: string) {
+    // A file is where a folder has to be: it moves to a conflict name and goes up under that.
+    const parts = path.split('/');
+    for (let i = 1; i < parts.length; i++) if (await look(parts.slice(0, i).join('/'))) await moveAside(parts.slice(0, i).join('/'));
     const folder = dirname(join(root, path));
     let existing = folder;
     while (!(await lstat(existing).catch(() => null))) existing = dirname(existing);
@@ -163,7 +190,8 @@ export function createDevice({ root, server, account, name }: { root: string; se
       const chunks = await download(temporary, remote.chunks);
       // The download may have taken minutes. Look again, right before the old content disappears.
       if (!same(await look(path), now)) throw new Error(`${path} was changed during the download`);
-      if (changedHere && now) await rename(join(root, path), join(root, conflictPath(path, name, new Date())));
+      if (changedHere && now) await moveAside(path);
+      await makeRoom(path);
       const { mtimeMs, size } = await lstat(temporary); // before the swap: a later change must look like one
       await rename(temporary, join(root, path));
       state.files[path] = { version: remote.version, chunks, mtimeMs, size };
@@ -172,13 +200,25 @@ export function createDevice({ root, server, account, name }: { root: string; se
     }
   }
 
+  /** Applies a change or remembers it for the next round. Returns what went wrong. */
+  async function attempt(change: FileVersion): Promise<string | null> {
+    try {
+      await applyRemote(change);
+      delete state.waiting[change.path];
+      return null;
+    } catch (error) {
+      if (error instanceof ServerDown) throw error;
+      state.waiting[change.path] = change;
+      return (error as Error).message;
+    }
+  }
   async function pull(wait = 0) {
     for (;;) {
       const { body } = await call('GET', `/changes?after=${state.cursor}&wait=${wait}`);
       const changes = body.changes as FileVersion[];
       if (!changes.length) return;
       for (const change of changes) {
-        await applyRemote(change);
+        await attempt(change);
         state.cursor = change.seq;
         await save();
       }
@@ -203,7 +243,7 @@ export function createDevice({ root, server, account, name }: { root: string; se
       if (!missing.delete(chunk.hash)) continue;
       const data = await readPiece(path, chunk).catch(() => null);
       if (!data) return true; // changed again since we looked: next round
-      const res = await fetch(`${base}/chunks/${chunk.hash}`, { method: 'PUT', body: data });
+      const res = await request(`/chunks/${chunk.hash}`, { method: 'PUT', body: data });
       if (!res.ok) throw new Error(`Upload: ${res.status}`);
       traffic.sent += data.length;
     }
@@ -215,22 +255,56 @@ export function createDevice({ root, server, account, name }: { root: string; se
     return true;
   }
 
+  /** false: somebody else was faster with at least one file. */
+  async function pushAll(problems: Map<string, string>) {
+    const present = new Set<string>();
+    const folders = new Set<string>();
+    for await (const path of walk()) {
+      present.add(path);
+      for (let at = path.indexOf('/'); at > 0; at = path.indexOf('/', at + 1)) folders.add(path.slice(0, at));
+    }
+    const changed: string[] = [];
+    for (const path of present) if (!same(await look(path), state.files[path])) changed.push(path);
+    const gone: string[] = [];
+    for (const path of Object.keys(state.files)) if (!present.has(path) && !(await look(path))) gone.push(path);
+    // Deletions come last: after a renaming the others still have the old file to copy from.
+    // Except where a folder has become a file or a file a folder: there the old one has to make room.
+    const inTheWay = (path: string) => folders.has(path) || path.split('/').some((_, i, parts) => i > 0 && present.has(parts.slice(0, i).join('/')));
+    const work = [...gone.filter(inTheWay).map((p) => [p, true] as const), ...changed.map((p) => [p, false] as const), ...gone.filter((p) => !inTheWay(p)).map((p) => [p, true] as const)];
+
+    let agreed = true;
+    for (const [path, deleted] of work) {
+      if (state.waiting[path]) continue; // their version first
+      try {
+        agreed = (await push(path, deleted)) && agreed;
+      } catch (error) {
+        if (error instanceof ServerDown) throw error;
+        problems.set(path, (error as Error).message);
+      }
+    }
+    return agreed;
+  }
+
   return {
     traffic,
-    /** One round: first take what others did, then send what happened here. */
+    /**
+     * One round: first take what others did, then send what happened here. A file that makes trouble is tried again
+     * next time and named in the error, after everything else has been done.
+     */
     async sync(waitSeconds = 0) {
       await load();
       try {
         for (let round = 0; round < 20; round++) {
           await pull(round ? 0 : waitSeconds);
-          let agreed = true;
-          const present = new Set<string>();
-          for await (const path of walk()) {
-            present.add(path);
-            if (!same(await look(path), state.files[path])) agreed = (await push(path, false)) && agreed;
+          const problems = new Map<string, string>();
+          for (const change of Object.values(state.waiting)) {
+            const problem = await attempt(change);
+            if (problem) problems.set(change.path, problem);
           }
-          for (const path of Object.keys(state.files)) if (!present.has(path) && !(await look(path))) agreed = (await push(path, true)) && agreed;
-          if (agreed) return;
+          if (await pushAll(problems)) {
+            if (problems.size) throw new Error([...problems].map(([path, text]) => (text.includes(path) ? text : `${path}: ${text}`)).join('; '));
+            return;
+          }
         }
         throw new Error('Others are changing the same files too fast, next round');
       } finally {

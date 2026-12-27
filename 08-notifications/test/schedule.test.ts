@@ -49,7 +49,7 @@ test('New York, both DST nights', () => {
 
 test('window end inside the spring gap: first instant after the gap', () => {
   // New York 8 March 2026: 02:00 jumps to 03:00. Window 00:00 to 02:30, now 00:30 EST.
-  assert.equal(iso(quietUntil(at('2026-03-08T05:30:00Z'), 'America/New_York', '00:00', '02:30')), '2026-03-08T07:30:00.000Z'); // 03:30 EDT
+  assert.equal(iso(quietUntil(at('2026-03-08T05:30:00Z'), 'America/New_York', '00:00', '02:30')), '2026-03-08T07:00:00.000Z'); // 03:00 EDT
 });
 
 test('window end inside the autumn overlap: the later of the two, never earlier than needed', () => {

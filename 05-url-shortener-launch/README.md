@@ -68,4 +68,4 @@ Ohne Docker: `npm test`. Der Test gegen echtes Postgres und Redis wird dann übe
 
 ## Einstellungen
 
-`APPS` (3), `FLUSH_MS` (1000), `BASE_URL`. Für `npm start` zusätzlich `PORT` (3000), `HOST` (127.0.0.1), `DATABASE_URL`, `REDIS_URL`.
+`APPS` (3), `FLUSH_MS` (1000), `BASE_URL`, `OTHER_HOSTS` (weitere eigene Adressen, durch Komma getrennt; Ziele dort werden wie die eigene Adresse abgelehnt). Für `npm start` zusätzlich `PORT` (3000), `HOST` (127.0.0.1), `DATABASE_URL`, `REDIS_URL`.

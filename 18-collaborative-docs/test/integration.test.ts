@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import type { AddressInfo } from 'node:net';
+import { connect as dial, type AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { WebSocket } from 'ws';
 import { listen } from '../src/listen.ts';
@@ -129,4 +129,78 @@ test('foreign websites and broken messages are turned away', options, async (t) 
     ws.send(text);
     assert.equal((await once(ws, 'close'))[0], 1008, text);
   }
+});
+
+test('a new document, cut off before anything was stored: what is typed offline and right after reaches everybody', options, async (t) => {
+  const app = await instance(t, await freshSchema(t));
+  const name = `doc-${site()}`;
+  const [a, b] = [device(t, name), device(t, name)];
+  await a.online(app.url);
+  a.offline();
+  a.session.edit('hello');
+  // The moment between the answer to the join and the resent batch coming back.
+  const receive = a.session.receive.bind(a.session);
+  a.session.receive = (message) => {
+    receive(message);
+    if (message.t === 'init') a.session.edit(`${a.session.doc.text()} WORLD`);
+  };
+  await a.online(app.url);
+  await until(() => a.session.unsent === 0);
+  await b.online(app.url);
+  assert.equal(a.session.doc.text(), 'hello WORLD');
+  assert.equal(b.session.doc.text(), 'hello WORLD');
+});
+
+test('the batch was stored, only its confirmation got lost: it counts as saved after reconnecting', options, async (t) => {
+  const app = await instance(t, await freshSchema(t));
+  const a = device(t, `doc-${site()}`);
+  await a.online(app.url);
+  const receive = a.session.receive.bind(a.session);
+  a.session.receive = () => {}; // everything from now on gets lost
+  a.session.edit('hello');
+  await until(async () => (await app.store.after(a.session.name, 0)).length === 1);
+  a.offline();
+  a.session.receive = receive;
+  await a.online(app.url);
+  await until(() => a.session.unsent === 0);
+  assert.equal(a.session.doc.text(), 'hello');
+});
+
+test('a document larger than the send buffer opens, also for somebody far behind', options, async (t) => {
+  const app = await instance(t, await freshSchema(t));
+  const name = `doc-${site()}`;
+  const state = Array.from({ length: 200_000 }, (_, i) => [`${i + 1}.aaaaaaaaaaaa`, 'x'] as [string, string]);
+  await app.db.query('INSERT INTO docs VALUES ($1, 5000)', [name]);
+  await app.store.saveSnapshot(name, 5000, state);
+  const a = device(t, name);
+  await a.online(app.url);
+  assert.equal(a.session.doc.text().length, 200_000);
+  const b = device(t, name);
+  b.session.seq = 10;
+  await b.online(app.url);
+  assert.equal(b.session.doc.text().length, 200_000);
+});
+
+test('loading fails once: nobody is left in a room that gets no news', options, async (t) => {
+  const { store } = await instance(t, await freshSchema(t));
+  let broken = true;
+  const rooms = createRooms({ ...store, snapshot: (name) => (broken ? ((broken = false), Promise.reject(new Error('database gone'))) : store.snapshot(name)) });
+  const got: string[] = [];
+  const join = JSON.stringify({ t: 'join', doc: 'x', site: 'aaaaaaaa', since: 0 });
+  const peer = () => rooms.connect({ send: (m) => void got.push(m.t), close: () => {} });
+  const first = peer();
+  await assert.rejects(first.message(join), /database gone/);
+  first.close();
+  assert.deepEqual([got, rooms.size()], [[], 0]);
+  await peer().message(join);
+  assert.deepEqual(got, ['init', 'ready']);
+});
+
+test('an unreadable address gets a 404 and the process lives on', options, async (t) => {
+  const app = await instance(t, await freshSchema(t));
+  const socket = dial(Number(new URL(app.url).port), '127.0.0.1');
+  t.after(() => socket.destroy());
+  socket.write('GET // HTTP/1.1\r\nHost: x\r\n\r\n');
+  const [answer] = await once(socket, 'data');
+  assert.match(String(answer), /^HTTP\/1\.1 404/);
 });

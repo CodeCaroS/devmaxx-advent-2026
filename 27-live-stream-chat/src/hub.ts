@@ -103,7 +103,8 @@ export function createHub(log: Log, { tickMs = 100, keep = 1000, history = 100 }
           seat.position = room.position;
           seat.send(frame(room.position, visible(room.recent, history), { fresh: true }));
         } else {
-          let missed = false;
+          // Complete from the start, and yet it starts after this position: the log has expired and begun again since.
+          let missed = room.from === START && after !== START && room.recent.length > 0 && isAfter(room.recent[0].id, after);
           if (isAfter(room.from, after)) {
             missed = !(await log.reaches(name, after));
             while (isAfter(room.from, seat.position) && !gone()) {

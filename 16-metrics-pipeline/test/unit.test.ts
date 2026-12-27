@@ -13,7 +13,7 @@ const DAY = 86_400_000;
 test('reports: only points that can be stored get in', () => {
   const report = (point: object) => () => parseReport({ host: 'web-1', points: [{ metric: 'cpu', ts: NOW, value: 1, ...point }] }, NOW);
   assert.deepEqual(report({})(), [{ host: 'web-1', metric: 'cpu', ts: NOW, value: 1 }]);
-  for (const bad of [{ metric: 'a b' }, { metric: undefined }, { value: '1' }, { value: null }, { ts: 1.5 }, { ts: NOW - 8 * DAY }, { ts: NOW + 3_600_000 }]) {
+  for (const bad of [{ metric: 'a b' }, { metric: undefined }, { value: '1' }, { value: null }, { value: 1.7e308 }, { value: -1e101 }, { ts: 1.5 }, { ts: NOW - 8 * DAY }, { ts: NOW + 3_600_000 }]) {
     assert.throws(report(bad), { status: 400 }, JSON.stringify(bad));
   }
   assert.throws(() => parseReport({ host: 'web-1', points: [] }, NOW), { status: 400 });

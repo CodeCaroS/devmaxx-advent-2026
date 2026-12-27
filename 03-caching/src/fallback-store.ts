@@ -15,6 +15,7 @@ type Options = {
 export function withLocalFallback(shared: Store, { maxEntries, ttlMs, retryAfterMs, now = () => performance.now() }: Options) {
   const local = new Map<string, { value: string; expiresAt: number }>();
   const missedDeletes = new Set<string>(); // invalidations Redis did not get
+  const writing = new Set<{ key: string; outdated: boolean }>(); // running set calls
   const stats = { localHits: 0, sharedFailures: 0 };
   let skipUntil = -Infinity;
 
@@ -60,10 +61,18 @@ export function withLocalFallback(shared: Store, { maxEntries, ttlMs, retryAfter
       return reply ? reply.result : localGet(key);
     },
     async set(key, value, ttl) {
-      if (!(await tryShared(() => shared.set(key, value, ttl)))) localSet(key, value, ttl);
+      const write = { key, outdated: false };
+      writing.add(write);
+      try {
+        // While the shared store hangs, the price may change. Then this value is old and must not be kept here.
+        if (!(await tryShared(() => shared.set(key, value, ttl))) && !write.outdated) localSet(key, value, ttl);
+      } finally {
+        writing.delete(write);
+      }
     },
     async del(key) {
       local.delete(key);
+      for (const write of writing) if (write.key === key) write.outdated = true;
       if (!(await tryShared(() => shared.del(key)))) missedDeletes.add(key);
     },
   };

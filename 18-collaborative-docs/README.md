@@ -88,6 +88,7 @@ Eine Änderung ist `{"t":"i","id","after","ch"}` (einfügen) oder `{"t":"d","id"
 - Keine Anmeldung: Wer den Namen kennt, kann schreiben. Nur reiner Text, keine Schreibmarken der anderen.
 - Grabsteine und Protokoll werden nie aufgeräumt. Dafür müsste der Server wissen, dass kein Gerät mehr einen alten Stand hat.
 - Offline Getipptes lebt nur im geöffneten Tab. Wer ihn schließt, bekommt eine Warnung, danach ist es weg.
+- Ein Dokument wird beim Öffnen in einer Nachricht geschickt, mit allen Grabsteinen. Bei 200.000 je getippten Zeichen sind das über 5 MB.
 - Bewegungen zwischen Zeichen laufen durch die ganze Liste. Bis zu einigen zehntausend Zeichen reicht das, für Bücher nicht.
 - Alle Änderungen eines Dokuments stehen vor derselben Zeile an. Für ein Dokument mit Hunderten gleichzeitig Tippenden ist das die Grenze.
 - `stripTypeScriptTypes` ist in Node noch als experimentell markiert.

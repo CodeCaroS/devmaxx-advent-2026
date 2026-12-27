@@ -27,7 +27,7 @@ const day = 86_400_000;
 function setup(options: { newId?: () => string; hotBytes?: number; purge?: (id: string) => Promise<void> } = {}) {
   let clock = Date.parse('2026-12-04T12:00:00Z');
   const f = fakes();
-  const pastes = createPastes({ ...f, lifetimeMs: 365 * day, hotBytes: options.hotBytes ?? 1000, now: () => new Date(clock), newId: options.newId, purge: options.purge });
+  const pastes = createPastes({ ...f, lifetimeMs: 365 * day, hotBytes: options.hotBytes ?? 1000, now: () => new Date(clock), newId: options.newId, purge: options.purge, purgePauseMs: 1 });
   return { ...f, pastes, tick: (ms: number) => (clock += ms), now: () => clock };
 }
 
@@ -163,19 +163,33 @@ test('a read that overlaps a delete does not bring the paste back', async () => 
   assert.equal(await f.pastes.read(id), null);
 });
 
-test('a failing purge is retried and counted, the delete still happens', async () => {
+test('a failing purge is not hidden: nobody can read the paste, and the owner can delete again', async () => {
   let calls = 0;
+  let down = true;
   const { pastes, table } = setup({
     purge: async () => {
       calls++;
-      throw new Error('cdn down');
+      if (down) throw new Error('cdn down');
     },
   });
   const { id, deleteToken } = await pastes.create(Buffer.from('x'));
-  assert.equal(await pastes.delete(id, deleteToken), 'deleted');
+  await assert.rejects(pastes.delete(id, deleteToken), /cdn down/);
   assert.equal(calls, 3);
   assert.equal(pastes.stats.purgeFailures, 1);
+  assert.equal(await pastes.read(id), null);
+  down = false;
+  assert.equal(await pastes.delete(id, deleteToken), 'deleted');
+  assert.equal(calls, 4);
   assert.equal(table.size, 0);
+});
+
+test('one cleanup removes everything that expired, not only the first batch', async () => {
+  const { pastes, table, tick } = setup();
+  for (let i = 0; i < 25; i++) await pastes.create(Buffer.from(`${i}`));
+  tick(365 * day);
+  await pastes.create(Buffer.from('new'));
+  assert.equal(await pastes.removeExpired(10), 25);
+  assert.equal(table.size, 1);
 });
 
 test('HTTP delete: 401 without token, 403 with a wrong one, 204 with the right one', async (t) => {

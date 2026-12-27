@@ -15,6 +15,8 @@ export async function connectDatabase(url: string, seed: SeedOptions) {
     idle_in_transaction_session_timeout: 5000,
   });
   pool.on('error', (error) => console.error('Database connection lost:', error.message));
+  // The pool does not listen while a connection is in use. Without this, losing it in a transaction would end the process.
+  pool.on('connect', (client) => client.on('error', () => {}));
   // The fake provider is another system: it gets its own connections, so a busy seat database does not slow "the bank".
   const ledger = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 1000, statement_timeout: 3000 });
   ledger.on('error', () => {});
@@ -120,7 +122,7 @@ export async function connectDatabase(url: string, seed: SeedOptions) {
 
     async extendHold(customer, seatIds, ms) {
       const { rowCount } = await pool.query(
-        `UPDATE seats SET hold_until = clock_timestamp() + make_interval(secs => $3::float8 / 1000)
+        `UPDATE seats SET hold_until = GREATEST(hold_until, clock_timestamp() + make_interval(secs => $3::float8 / 1000))
          WHERE id = ANY($2) AND held_by = $1 AND order_id IS NULL AND hold_until > clock_timestamp()`,
         [customer, seatIds, ms],
       );

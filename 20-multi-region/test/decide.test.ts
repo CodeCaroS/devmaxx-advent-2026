@@ -33,11 +33,16 @@ test('handover: no renewal, and the new region waits for the last byte, but not 
   assert.equal(decide('us', wanted(4000), 'copy', always), 'wait');
   assert.equal(decide('us', wanted(-100), 'copy', never), 'wait');
   assert.equal(decide('us', wanted(-100), 'copy', always), 'take');
-  assert.equal(decide('us', wanted(-HANDOVER_GRACE_MS), 'copy', never), 'take');
+  assert.equal(decide('eu', wanted(-100), 'primary', never), 'wait');
+  // The new region does not manage it: the old one goes on instead of losing orders or standing still.
+  assert.equal(decide('eu', wanted(-HANDOVER_GRACE_MS), 'primary', never), 'cancel');
+  assert.equal(decide('us', wanted(-HANDOVER_GRACE_MS), 'copy', never), 'wait');
+  // The old region is gone as well: an outage like any other.
+  assert.equal(decide('us', wanted(-2 * HANDOVER_GRACE_MS), 'copy', never), 'take');
 });
 
 test('at no point do both regions act as the one in charge', () => {
-  for (const holder of ['eu', 'us'] as const) for (const remainingMs of [-20_000, -1, 0, 1, 5000]) for (const wanted of [null, 'eu', 'us'] as const)
+  for (const holder of ['eu', 'us'] as const) for (const remainingMs of [-20_000, -10_000, -1, 0, 1, 5000]) for (const wanted of [null, 'eu', 'us'] as const)
     for (const a of ['primary', 'copy', 'down'] as Role[]) for (const b of ['primary', 'copy', 'down'] as Role[]) {
       const l = lease({ holder, remainingMs, wanted });
       const actions = [decide('eu', l, a, always), decide('us', l, b, always)];

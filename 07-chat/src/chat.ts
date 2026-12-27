@@ -74,22 +74,23 @@ export function createHub(options: Options) {
   const stats = { messages: 0, duplicates: 0, dbCatchups: 0, busFailures: 0 };
   let busFailing = false;
 
+  /** The only way out to a client. One that does not keep up is cut; it catches up from the database. */
   const reply = (conn: Conn, body: object) => {
-    if (!conn.closed) conn.client.send(JSON.stringify(body));
-  };
-  const enqueue = (conn: Conn, task: () => Promise<void>) => {
-    conn.chain = conn.chain.then(task).catch((error) => log(`task failed, reconcile will retry: ${(error as Error).message}`));
-  };
-
-  /** Sends one message if the client keeps up. A client that does not is cut; it catches up from the database. */
-  function push(conn: Conn, message: Message) {
+    if (conn.closed) return false;
     if (conn.client.buffered() > maxBuffer) {
       conn.client.close(1013, 'too slow');
       return false;
     }
-    reply(conn, { t: 'msg', conv: message.conv, seq: message.seq, id: message.id, from: message.from, body: message.body, ts: message.ts });
+    conn.client.send(JSON.stringify(body));
     return true;
-  }
+  };
+  /** An invalid id is not sent back: it can be as long as the whole message. */
+  const echo = (id: unknown) => (typeof id === 'string' && ID.test(id) ? id : undefined);
+  const enqueue = (conn: Conn, task: () => Promise<void>) => {
+    conn.chain = conn.chain.then(task).catch((error) => log(`task failed, reconcile will retry: ${(error as Error).message}`));
+  };
+
+  const push = (conn: Conn, m: Message) => reply(conn, { t: 'msg', conv: m.conv, seq: m.seq, id: m.id, from: m.from, body: m.body, ts: m.ts });
 
   /**
    * The single place where messages reach a client. The cursor is the last seq sent on this connection.
@@ -136,7 +137,7 @@ export function createHub(options: Options) {
 
   async function onSend(conn: Conn, m: Record<string, unknown>) {
     const { conv, id, body } = m;
-    if (typeof conv !== 'string' || !ID.test(conv) || typeof id !== 'string' || !ID.test(id)) return reply(conn, { t: 'error', code: 'bad_request', id });
+    if (typeof conv !== 'string' || !ID.test(conv) || typeof id !== 'string' || !ID.test(id)) return reply(conn, { t: 'error', code: 'bad_request', id: echo(id) });
     // Postgres text cannot hold NUL: without this check the store fails, the client is told to retry and retries forever.
     if (typeof body !== 'string' || body.length === 0 || body.length > MAX_BODY || body.includes('\0')) return reply(conn, { t: 'error', code: 'bad_request', id, conv });
     let result;
@@ -168,7 +169,7 @@ export function createHub(options: Options) {
 
   async function onSync(conn: Conn, m: Record<string, unknown>) {
     const { conv, after } = m;
-    if (typeof conv !== 'string' || !ID.test(conv) || !Number.isSafeInteger(after) || (after as number) < 0) return reply(conn, { t: 'error', code: 'bad_request', conv });
+    if (typeof conv !== 'string' || !ID.test(conv) || !Number.isSafeInteger(after) || (after as number) < 0) return reply(conn, { t: 'error', code: 'bad_request', conv: echo(conv) });
     if (!conn.subs.has(conv) && conn.subs.size >= maxSubs) return reply(conn, { t: 'error', code: 'too_many_conversations', conv });
     const positions = await store.positions(conv, conn.user);
     if (!positions) return reply(conn, { t: 'error', code: 'forbidden', conv });
@@ -188,7 +189,7 @@ export function createHub(options: Options) {
   async function onPos(conn: Conn, m: Record<string, unknown>) {
     const { conv, delivered = 0, read = 0 } = m;
     if (typeof conv !== 'string' || !ID.test(conv) || !Number.isSafeInteger(delivered) || !Number.isSafeInteger(read) || (delivered as number) < 0 || (read as number) < 0) {
-      return reply(conn, { t: 'error', code: 'bad_request', conv });
+      return reply(conn, { t: 'error', code: 'bad_request', conv: echo(conv) });
     }
     const positions = await store.setPosition(conv, conn.user, { delivered: delivered as number, read: read as number });
     reply(conn, positions ? { t: 'pos', conv, ...positions } : { t: 'error', code: 'forbidden', conv });
@@ -209,7 +210,7 @@ export function createHub(options: Options) {
       else reply(conn, { t: 'error', code: 'bad_request' });
     } catch (error) {
       log(`${String(m.t)} failed: ${(error as Error).message}`);
-      reply(conn, { t: 'error', code: 'unavailable', conv: m.conv, id: m.id });
+      reply(conn, { t: 'error', code: 'unavailable', conv: echo(m.conv), id: echo(m.id) });
     }
   }
 
