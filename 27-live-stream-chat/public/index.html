@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Livestream-Chat</title>
+    <style>
+      body { font: 16px/1.4 system-ui, sans-serif; max-width: 40rem; margin: 1rem auto; padding: 0 1rem; }
+      #chat { height: 60vh; overflow-y: auto; border: 1px solid #888; padding: 0.5rem; margin: 0; list-style: none; overflow-wrap: anywhere; }
+      form { display: flex; gap: 0.5rem; margin: 0.5rem 0; }
+      #text { flex: 1; }
+    </style>
+    <script type="module" src="/page.js"></script>
+  </head>
+  <body>
+    <h1>Livestream-Chat</h1>
+    <p id="state" role="status">Verbinde …</p>
+    <ol id="chat" tabindex="0" aria-label="Nachrichten"></ol>
+    <form>
+      <label for="text">Nachricht</label>
+      <input id="text" maxlength="500" autocomplete="off" required />
+      <button>Senden</button>
+    </form>
+    <p>Raum und Name stehen in der Adresse, zum Beispiel <code>?room=stream&amp;user=Mia</code>.</p>
+  </body>
+</html>

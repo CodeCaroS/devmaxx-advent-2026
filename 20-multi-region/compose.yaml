@@ -1,0 +1,126 @@
+name: advent20-multi-region
+
+x-app-env: &app-env
+  WITNESS_URL: postgres://app:app@witness:5432/app
+  EU_URL: postgres://app:app@db-eu:5432/app
+  US_URL: postgres://app:app@db-us:5432/app
+  LEASE_MS: ${LEASE_MS:-5000}
+
+x-app: &app
+  build: .
+  init: true
+  stop_grace_period: 10s
+  depends_on:
+    witness:
+      condition: service_healthy
+    db-eu:
+      condition: service_healthy
+  restart: unless-stopped
+
+x-db: &db
+  image: postgres:18-alpine
+  user: postgres
+  entrypoint: ["/bin/sh", "/region/start.sh"]
+  init: true
+  stop_grace_period: 20s
+  healthcheck:
+    test: pg_isready -h 127.0.0.1 -U app -d app # TCP: during first start the setup server listens on the socket only
+    interval: 2s
+    retries: 30
+  restart: unless-stopped
+
+x-db-env: &db-env
+  POSTGRES_USER: app
+  POSTGRES_PASSWORD: app
+  POSTGRES_DB: app
+  PGPASSWORD: app
+
+services:
+  # Stands for global routing (DNS or anycast): sends everybody to a region that answers.
+  lb:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app-eu:
+        condition: service_healthy
+      app-us:
+        condition: service_healthy
+    restart: unless-stopped
+
+  app-eu:
+    <<: *app
+    environment:
+      <<: *app-env
+      REGION: eu
+  app-us:
+    <<: *app
+    environment:
+      <<: *app-env
+      REGION: us
+
+  # Credentials are for local trials only; nothing is published outside Docker.
+  db-eu:
+    <<: *db
+    environment:
+      <<: *db-env
+      REGION: eu
+      OTHER: us
+    volumes:
+      - eu:/var/lib/postgresql
+      - ./db/start.sh:/region/start.sh:ro
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    depends_on:
+      witness:
+        condition: service_healthy
+  db-us:
+    <<: *db
+    environment:
+      <<: *db-env
+      REGION: us
+      OTHER: eu
+    volumes:
+      - us:/var/lib/postgresql
+      - ./db/start.sh:/region/start.sh:ro
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    depends_on:
+      witness:
+        condition: service_healthy
+
+  # A third place that only knows which region is in charge. With two places alone nobody could tell
+  # "the other one is dead" from "I am cut off".
+  witness:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    volumes:
+      - witness:/var/lib/postgresql
+      - ./witness:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U app -d app
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment: *app-env
+    depends_on:
+      witness:
+        condition: service_healthy
+      db-eu:
+        condition: service_healthy
+      db-us:
+        condition: service_healthy
+
+volumes:
+  eu:
+  us:
+  witness:

@@ -1,0 +1,94 @@
+name: advent16-metrics-pipeline
+
+services:
+  lb:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/app
+      REDIS_URL: redis://cache:6379
+      MAX_BACKLOG: ${MAX_BACKLOG:-200000}
+    deploy:
+      replicas: ${APPS:-3}
+    stop_grace_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Moves batches from the buffer to Postgres. Any number of them, any of them may crash.
+  writer:
+    build: .
+    init: true
+    command: ["node", "src/writer-main.ts"]
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/app
+      REDIS_URL: redis://cache:6379
+    deploy:
+      replicas: ${WRITERS:-2}
+    healthcheck:
+      disable: true # no port; a writer that hangs shows up as a growing backlog in /status
+    stop_grace_period: 15s
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Credentials are for local trials only; nothing is published outside Docker.
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U app -d app # TCP: during first start the setup server listens on the socket only
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  cache:
+    image: redis:8-alpine
+    command: redis-server --appendonly yes --appendfsync always --save "" --maxmemory 512mb --maxmemory-policy noeviction
+    volumes:
+      - buffer:/data
+    healthcheck:
+      test: redis-cli ping | grep -q PONG
+      interval: 2s
+      retries: 10
+    restart: unless-stopped
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/app
+      REDIS_URL: redis://cache:6379
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+
+volumes:
+  data:
+  buffer:
