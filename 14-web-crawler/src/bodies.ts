@@ -23,7 +23,8 @@ export function createBodyStore(dir: string): BodyStore {
       if (await stat(file).then(() => true, () => false)) return;
       await mkdir(dirname(file), { recursive: true });
       const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-      await writeFile(temp, await gz(body, { level: 6 }));
+      // flush: on disk before it gets its name, or a power cut leaves an empty file that looks finished.
+      await writeFile(temp, await gz(body, { level: 6 }), { flush: true });
       try {
         await rename(temp, file);
       } catch (error) {

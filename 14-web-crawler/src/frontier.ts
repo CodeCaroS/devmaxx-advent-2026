@@ -141,8 +141,9 @@ export async function connectFrontier(databaseUrl: string, o: FrontierOptions) {
       return r ? { id: Number(r.id), url: r.url, depth: r.depth, redirects: r.redirects, attempts: r.attempts, etag: r.etag, lastModified: r.last_modified, contentHash: r.content_hash, hasBody: r.has_body, duplicateOf: r.duplicate_of === null ? null : Number(r.duplicate_of), reason: r.reason, size: r.size, intervalS: r.interval_s, fetched: r.fetched } : null;
     },
 
+    /** Only pages whose body is stored: a noindex page with the same content must not swallow this one. */
     async findDuplicate(hash, exceptId) {
-      const { rows } = await pool.query('SELECT id FROM urls WHERE content_hash = $1 AND id <> $2 AND duplicate_of IS NULL ORDER BY id LIMIT 1', [hash, exceptId]);
+      const { rows } = await pool.query('SELECT id FROM urls WHERE content_hash = $1 AND id <> $2 AND duplicate_of IS NULL AND has_body ORDER BY id LIMIT 1', [hash, exceptId]);
       return rows[0] ? Number(rows[0].id) : null;
     },
 

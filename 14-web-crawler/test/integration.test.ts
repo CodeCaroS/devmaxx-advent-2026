@@ -108,11 +108,13 @@ test('URLs: unique, budget per host, breadth first, recrawl order, duplicates', 
   const first = (await f.nextUrl(lease))!;
   assert.equal(first.depth, 1);
   assert.equal(await f.findDuplicate('h1', first.id), null);
-  await f.finish(lease, first.id, done({ contentHash: 'h1', retryInS: 0 }), host0);
+  await f.finish(lease, first.id, done({ contentHash: 'h1', hasBody: true, retryInS: 0 }), host0);
   const lease2 = (await f.claim('w'))!;
   const next = (await f.nextUrl(lease2))!;
   assert.ok(next.id !== first.id || lease2.host !== lease.host);
   assert.equal(await f.findDuplicate('h1', next.id), first.id);
+  await f.pool.query('UPDATE urls SET has_body = false WHERE id = $1', [first.id]);
+  assert.equal(await f.findDuplicate('h1', next.id), null, 'a noindex page was never stored, so nothing is a duplicate of it');
   const seen = await f.nextUrl(lease);
   assert.equal(seen?.fetched, false, 'URLs that were never fetched come before recrawls');
 });
