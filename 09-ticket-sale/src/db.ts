@@ -122,7 +122,7 @@ export async function connectDatabase(url: string, seed: SeedOptions) {
 
     async extendHold(customer, seatIds, ms) {
       const { rowCount } = await pool.query(
-        `UPDATE seats SET hold_until = clock_timestamp() + make_interval(secs => $3::float8 / 1000)
+        `UPDATE seats SET hold_until = GREATEST(hold_until, clock_timestamp() + make_interval(secs => $3::float8 / 1000))
          WHERE id = ANY($2) AND held_by = $1 AND order_id IS NULL AND hold_until > clock_timestamp()`,
         [customer, seatIds, ms],
       );
