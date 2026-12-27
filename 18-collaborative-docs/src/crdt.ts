@@ -32,6 +32,12 @@ export class Doc {
     return this.nodes.has(id);
   }
 
+  /** Is this already part of the text? */
+  includes(op: Op) {
+    const node = this.nodes.get(op.id);
+    return node !== undefined && (op.t === 'i' || node.deleted);
+  }
+
   /** Doing the same operation twice changes nothing. */
   apply(op: Op) {
     if (op.t === 'd') {
@@ -67,7 +73,8 @@ export class Doc {
   /** Turns "the text now looks like this" into operations and applies them here. */
   edit(target: string, site: string): Op[] {
     const now = [...this.visible()];
-    const want = Array.from(target); // whole code points: an emoji is never torn in two
+    // Whole code points: an emoji is never torn in two. Half ones and NUL, which no database stores as text, are replaced.
+    const want = Array.from(target.toWellFormed().replaceAll('\0', '\uFFFD'));
     let start = 0;
     while (start < now.length && start < want.length && now[start].ch === want[start]) start++;
     let end = 0;

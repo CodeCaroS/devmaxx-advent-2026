@@ -9,6 +9,7 @@ export interface Peer {
 const NAME = /^[\w-]{1,64}$/;
 const SITE = /^[a-z0-9]{8,20}$/;
 const SNAPSHOT_EVERY = 500;
+const FAR_BEHIND = 2000;
 
 /** Throws unless every operation is well formed, comes from its author and refers to characters that exist. */
 export function checkOps(ops: unknown, site: string, doc: Doc): Op[] {
@@ -26,7 +27,7 @@ export function checkOps(ops: unknown, site: string, doc: Doc): Op[] {
     if (counterOf(op.id) > doc.clock + 1_000_000) return fail('Counter too high');
     if (op.after !== null && (!known(op.after) || counterOf(op.after) >= counterOf(op.id))) return fail('Unknown character');
     if (typeof op.ch !== 'string' || Array.from(op.ch).length !== 1) return fail('One character per insert');
-    if (op.ch === '\0') return fail('NUL is not text'); // Postgres cannot store it
+    if (op.ch === '\0' || !op.ch.isWellFormed()) return fail('Not text'); // Postgres cannot store NUL or half an emoji
     own.add(op.id);
     return { t: 'i', id: op.id, after: op.after, ch: op.ch };
   });
@@ -43,6 +44,8 @@ export function createRooms(store: Store) {
     /** Who has asked for the document, including those still loading it. The room stays open for them. */
     users: number;
     work: Promise<void>;
+    /** Rejects if the document could not be loaded. Then nobody may stay in this room: it is no longer in the list. */
+    loaded: Promise<void>;
   }
   const rooms = new Map<string, Room>();
 
@@ -70,14 +73,15 @@ export function createRooms(store: Store) {
   function open(name: string) {
     let room = rooms.get(name);
     if (!room) {
-      room = { doc: new Doc(), seq: 0, savedAt: 0, peers: new Set(), users: 0, work: Promise.resolve() };
+      room = { doc: new Doc(), seq: 0, savedAt: 0, peers: new Set(), users: 0, work: Promise.resolve(), loaded: Promise.resolve() };
       rooms.set(name, room);
       const created = room;
-      inTurn(created, async () => {
+      created.loaded = inTurn(created, async () => {
         const { seq, state } = await store.snapshot(name);
         created.doc = Doc.from(state);
         created.seq = created.savedAt = seq;
-      }).catch(() => rooms.delete(name));
+      });
+      created.loaded.catch(() => rooms.get(name) === created && rooms.delete(name));
     }
     return room;
   }
@@ -109,8 +113,10 @@ export function createRooms(store: Store) {
             room.users++;
             joined = { name, site, room };
             await inTurn(room, async () => {
+              await room.loaded;
               await pull(name, room);
-              if (m.since === 0) peer.send({ t: 'init', seq: room.seq, snapshot: room.doc.snapshot() });
+              // Far behind, the whole text is less to send than everything that happened.
+              if (m.since === 0 || room.seq - m.since > FAR_BEHIND) peer.send({ t: 'init', seq: room.seq, snapshot: room.doc.snapshot() });
               else {
                 for (let seq = m.since; seq < room.seq; ) {
                   const batches = (await store.after(name, seq)).filter((b) => b.seq <= room.seq);
