@@ -102,8 +102,9 @@ export function createApp(o: AppOptions) {
   server.on('upgrade', (req, socket, head) => {
     const refuse = (status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
     socket.on('error', () => {});
-    const url = new URL(req.url ?? '/', 'http://local');
-    if (url.pathname !== '/ws') return refuse('404 Not Found');
+    // Nobody catches an exception here, it would end the process. "GET //" is enough for new URL() to throw.
+    const url = URL.parse(req.url ?? '/', 'http://local');
+    if (url?.pathname !== '/ws') return refuse('404 Not Found');
     // Browsers always send Origin and a page on another site could open this socket with the user's token.
     // Clients that are not browsers send none; they hold the token anyway.
     const origin = req.headers.origin;
