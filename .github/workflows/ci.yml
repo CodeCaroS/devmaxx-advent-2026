@@ -35,6 +35,19 @@ jobs:
           - 12-video-streaming
           - 13-ride-sharing
           - 14-web-crawler
+          - 15-payments
+          - 16-metrics-pipeline
+          - 17-sharding
+          - 18-collaborative-docs
+          - 19-leaderboard
+          - 20-multi-region
+          - 21-job-scheduler
+          - 22-file-sync
+          - 23-holiday-checkout
+          - 24-package-tracking
+          - 25-famous-outages
+          - 26-hotel-booking
+          - 27-live-stream-chat
     defaults:
       run:
         working-directory: ${{ matrix.project }}
@@ -69,6 +82,18 @@ jobs:
           - 12-video-streaming
           - 13-ride-sharing
           - 14-web-crawler
+          - 15-payments
+          - 16-metrics-pipeline
+          - 17-sharding
+          - 18-collaborative-docs
+          - 19-leaderboard
+          - 20-multi-region
+          - 21-job-scheduler
+          - 22-file-sync
+          - 23-holiday-checkout
+          - 24-package-tracking
+          - 26-hotel-booking
+          - 27-live-stream-chat
     defaults:
       run:
         working-directory: ${{ matrix.project }}

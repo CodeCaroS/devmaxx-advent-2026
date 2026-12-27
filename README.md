@@ -21,6 +21,19 @@ Jedes Projekt-README hat einen Abschnitt „Aufgabe“: worum es an dem Tag ging
 | 12 | [Video-Streaming](12-video-streaming) | Vom Upload zum Stream in mehreren Qualitäten | ffmpeg, HLS, Object Storage, CDN (nginx), Postgres |
 | 13 | [Fahrdienst](13-ride-sharing) | Fahrer in der Nähe finden und genau einem die Fahrt geben | nginx, Redis Geo, Postgres |
 | 14 | [Web-Crawler](14-web-crawler) | Viele Seiten schnell holen, ohne einzelne Server zu überlasten | Postgres als Warteschlange, robots.txt |
+| 15 | [Zahlungen](15-payments) | Nie doppelt belasten, und die Bücher stimmen auf den Cent | nginx, Postgres |
+| 16 | [Metrik-Pipeline](16-metrics-pipeline) | Kein Messpunkt geht verloren, ein Jahr Verlauf ist sofort da | nginx, Redis Streams, Postgres |
+| 17 | [Sharding](17-sharding) | Bestellungen auf mehrere Datenbanken verteilen, im laufenden Betrieb | nginx, Postgres (4 Shards) |
+| 18 | [Gemeinsame Dokumente](18-collaborative-docs) | Viele tippen gleichzeitig im selben Text, auch offline | nginx, WebSockets, eigenes CRDT, Postgres |
+| 19 | [Bestenliste](19-leaderboard) | Spitze, eigener Rang und Nachbarn bei einer Million Spielern | nginx, Redis, Postgres |
+| 20 | [Zwei Regionen](20-multi-region) | Fällt eine Region aus, übernimmt die andere von selbst | nginx, Postgres mit Replikation |
+| 21 | [Job-Scheduler](21-job-scheduler) | Geplante Aufgaben pünktlich, auch wenn Worker abstürzen | Postgres als Warteschlange |
+| 22 | [Dateisync](22-file-sync) | Nur Änderungen übertragen, keine Bearbeitung verlieren | nginx, Postgres, Dateistücke nach Inhalt |
+| 23 | [Weihnachts-Checkout](23-holiday-checkout) | Ansturm um 9 Uhr, während der Zahlungsanbieter langsam wird | nginx, Postgres als Warteschlange |
+| 24 | [Paketverfolgung](24-package-tracking) | Scans kommen durcheinander, und alle laden die Seite neu | nginx (Cache), Postgres |
+| 25 | [Berühmte Ausfälle](25-famous-outages) | Sieben echte Ausfälle und was sie klein gehalten hätte | Node.js, keine Abhängigkeiten |
+| 26 | [Hotelbuchung](26-hotel-booking) | Keine Nacht doppelt verkaufen und trotzdem schnell suchen | nginx (Cache), Postgres |
+| 27 | [Livestream-Chat](27-live-stream-chat) | Jede Nachricht bei allen, in höchstens zwei Sekunden | nginx, WebSockets, Redis Streams |
 
 ## Voraussetzungen
 
@@ -29,7 +42,7 @@ Jedes Projekt-README hat einen Abschnitt „Aufgabe“: worum es an dem Tag ging
 
 ## Starten
 
-Jedes Projekt startet in seinem Ordner:
+Jedes Projekt startet in seinem Ordner (Projekt 25 mit `npm start`, ohne Docker):
 
 ```
 docker compose up --build
@@ -44,7 +57,7 @@ npm install
 npm test
 ```
 
-Integrationstests gegen echte Dienste (Projekte 2 bis 14):
+Integrationstests gegen echte Dienste (alle Projekte außer 1 und 25):
 
 ```
 docker compose --profile test run --rm --build test
