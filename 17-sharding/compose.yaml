@@ -1,0 +1,108 @@
+name: advent17-sharding
+
+services:
+  lb:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/app
+      SHARDS: &shards s0=postgres://app:app@s0:5432/app,s1=postgres://app:app@s1:5432/app,s2=postgres://app:app@s2:5432/app,s3=postgres://app:app@s3:5432/app
+      ACTIVE: s0,s1,s2
+    deploy:
+      replicas: ${APPS:-3}
+    stop_grace_period: 10s
+    depends_on:
+      db:
+        condition: service_healthy
+      s0:
+        condition: service_healthy
+      s1:
+        condition: service_healthy
+      s2:
+        condition: service_healthy
+      s3:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # s0 to s2 hold the data from the start; s3 is empty and waits to be added while the app runs.
+  s0: &shard
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U app -d app
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+    volumes:
+      - s0:/var/lib/postgresql
+
+  s1:
+    <<: *shard
+    volumes:
+      - s1:/var/lib/postgresql
+
+  s2:
+    <<: *shard
+    volumes:
+      - s2:/var/lib/postgresql
+
+  s3:
+    <<: *shard
+    volumes:
+      - s3:/var/lib/postgresql
+
+  # The directory: which bucket lives on which shard. Credentials are for local trials only.
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U app -d app # TCP: during first start the setup server listens on the socket only
+      interval: 2s
+      retries: 15
+    restart: unless-stopped
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/app
+      SHARDS: *shards
+    depends_on:
+      db:
+        condition: service_healthy
+      s0:
+        condition: service_healthy
+      s1:
+        condition: service_healthy
+      s2:
+        condition: service_healthy
+      s3:
+        condition: service_healthy
+
+volumes:
+  data:
+  s0:
+  s1:
+  s2:
+  s3:
