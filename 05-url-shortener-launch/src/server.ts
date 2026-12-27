@@ -9,7 +9,10 @@ function json(res: ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
-async function readUrl(req: IncomingMessage, ownHost: string): Promise<string | null> {
+// "sho.rt." is the same address as "sho.rt".
+const withoutDot = (host: string) => host.replace(/\.(?=:|$)/, '');
+
+async function readUrl(req: IncomingMessage, ownHosts: ReadonlySet<string>): Promise<string | null> {
   if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') return null;
   req.setEncoding('utf8'); // a character split across two chunks stays whole
   let body = '';
@@ -25,20 +28,21 @@ async function readUrl(req: IncomingMessage, ownHost: string): Promise<string | 
     // "https://bank.example@evil.example" looks like the bank but goes to evil.example.
     if (username || password) return null;
     // A short link to a short link hides the real target and can loop.
-    if (host === ownHost) return null;
+    if (ownHosts.has(withoutDot(host))) return null;
     return href.length <= MAX_URL ? href : null;
   } catch {
     return null;
   }
 }
 
-export function createApp(links: Links, baseUrl: string) {
-  const ownHost = new URL(baseUrl).host;
+/** `otherHosts`: further addresses this service answers on, like "www.sho.rt" or "127.0.0.1:8080". */
+export function createApp(links: Links, baseUrl: string, otherHosts: string[] = []) {
+  const ownHosts = new Set([new URL(baseUrl).host, ...otherHosts.map((host) => host.toLowerCase())].map(withoutDot));
   return createServer(async (req, res) => {
     try {
       const path = (req.url ?? '/').split('?')[0];
       if (path === '/api/links' && req.method === 'POST') {
-        const url = await readUrl(req, ownHost);
+        const url = await readUrl(req, ownHosts);
         if (!url) return json(res, 400, { error: 'Send JSON {"url": "http(s)://..."} with Content-Type application/json' });
         const code = await links.create(url);
         return json(res, 201, { code, shortUrl: `${baseUrl}/${code}` });

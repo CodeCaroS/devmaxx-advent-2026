@@ -16,7 +16,7 @@ const flush = () => links.flush().catch((error) => console.error('Click flush fa
 const timer = setInterval(flush, Number(process.env.FLUSH_MS ?? 1000));
 setInterval(() => db.pruneBatches().catch(() => {}), 3600 * 1000).unref();
 
-const server = createApp(links, baseUrl).listen(port, host, () => console.log(`Short links on port ${port}`));
+const server = createApp(links, baseUrl, (process.env.OTHER_HOSTS ?? '').split(',').filter(Boolean)).listen(port, host, () => console.log(`Short links on port ${port}`));
 
 // On shutdown, let running requests finish (at most 3 s), then write the clicks still in memory.
 // Otherwise a request still waiting for its lookup would count a click after the last flush.

@@ -187,7 +187,7 @@ test('a taken short code is retried with a new one', async () => {
 });
 
 async function listen(links: ReturnType<typeof setup>['links']) {
-  const server = createApp(links, 'https://sho.rt');
+  const server = createApp(links, 'https://sho.rt', ['127.0.0.1:8080']);
   server.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   return { server, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
@@ -202,6 +202,8 @@ test('HTTP: no links that disguise or hide their target', async (t) => {
     'https://bank.example@evil.example/login', // looks like the bank
     'https://user:pw@example.com/',
     'https://sho.rt/AAAAAAA', // a short link to a short link
+    'https://SHO.rt./AAAAAAA', // the same address, only written differently
+    'http://127.0.0.1:8080/AAAAAAA', // another address of this service
     'https://SHO.RT:443/x',
     'data:text/html,<script>alert(1)</script>',
     'ftp://example.com/',
