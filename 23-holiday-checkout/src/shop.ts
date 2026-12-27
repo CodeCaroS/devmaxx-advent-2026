@@ -21,6 +21,7 @@ export const SCHEMA = `
     finished_at timestamptz
   );
   CREATE INDEX IF NOT EXISTS orders_open ON orders (next_at) WHERE status = 'reserved';
+  CREATE INDEX IF NOT EXISTS orders_untouched ON orders (created_at) WHERE status = 'reserved' AND attempts = 0;
 `;
 
 export type Final = 'paid' | 'declined' | 'expired';
@@ -62,8 +63,13 @@ export function createShop(db: Database) {
     },
     order: async (id: string): Promise<Order | null> => (await db.query('SELECT * FROM orders WHERE id = $1', [id])).rows.map(toOrder)[0] ?? null,
     products: async () => (await db.query('SELECT sku, name, price_cents AS "priceCents", stock FROM products ORDER BY sku')).rows,
-    putProduct: async (p: { sku: string; name: string; priceCents: number; stock: number }) =>
-      void (await db.query('INSERT INTO products VALUES ($1, $2, $3, $4) ON CONFLICT (sku) DO UPDATE SET name = $2, price_cents = $3, stock = $4', [p.sku, p.name, p.priceCents, p.stock])),
+    /** Without stock, what is on the shelf stays: a new price must not undo what was sold meanwhile. A delivery is addStock. */
+    putProduct: async (p: { sku: string; name: string; priceCents: number; stock?: number; addStock?: number }) =>
+      void (await db.query(
+        `INSERT INTO products VALUES ($1, $2, $3, coalesce($4::int, 0) + $5::int)
+         ON CONFLICT (sku) DO UPDATE SET name = $2, price_cents = $3, stock = coalesce($4::int, products.stock) + $5::int`,
+        [p.sku, p.name, p.priceCents, p.stock ?? null, p.addStock ?? 0],
+      )),
 
     /** Orders whose turn it is. They come back by themselves after leaseMs, should the cashier die. */
     async claim(limit: number, leaseMs: number, holdMs: number): Promise<Due[]> {
@@ -86,6 +92,22 @@ export function createShop(db: Database) {
         [id, status],
       );
       return rowCount === 1;
+    },
+    /**
+     * Ends orders held too long for which nobody ever asked for money. That needs no provider, so it also goes on
+     * while the provider is down. Returns how many there were.
+     */
+    async expireUntouched(holdMs: number, limit = 500) {
+      const { rows } = await db.query(
+        `WITH done AS (UPDATE orders SET status = 'expired', finished_at = now() WHERE id IN
+           (SELECT id FROM orders WHERE status = 'reserved' AND attempts = 0 AND created_at < now() - $1 * interval '1 ms' ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED) RETURNING sku, quantity),
+         -- Always in the same order, so that two cashiers cannot block each other.
+         shelf AS MATERIALIZED (SELECT sku FROM products WHERE sku IN (SELECT sku FROM done) ORDER BY sku FOR UPDATE),
+         back AS (UPDATE products p SET stock = stock + d.n FROM (SELECT sku, sum(quantity)::int AS n FROM done GROUP BY sku) d JOIN shelf USING (sku) WHERE p.sku = d.sku)
+         SELECT count(*)::int AS n FROM done`,
+        [holdMs, limit],
+      );
+      return rows[0].n as number;
     },
     async stats() {
       const { rows } = await db.query(`SELECT status, count(*)::int AS n, sum(quantity)::int AS goods FROM orders GROUP BY status`);

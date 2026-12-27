@@ -57,7 +57,7 @@ Ohne Docker: `npm test`. Die Tests gegen Postgres werden dann übersprungen.
 | `GET /products` | Artikel mit Bestand, höchstens etwa eine Sekunde alt |
 | `POST /orders` mit `Idempotency-Key` `{"sku", "quantity", "card"}` | `202` zurückgelegt; gleicher Schlüssel `200` mit derselben Bestellung; `409` ausverkauft; `503` zu voll, gleich noch einmal |
 | `GET /orders/:id` | `reserved`, `paid`, `declined` oder `expired` |
-| `PUT /admin/products/:sku` `{"name", "priceCents", "stock"}` | Artikel anlegen oder ändern |
+| `PUT /admin/products/:sku` `{"name", "priceCents"}` | Artikel anlegen oder ändern, der Bestand bleibt. Mit `addStock` kommt eine Lieferung dazu, `stock` überschreibt den freien Bestand (Inventur) |
 | `GET /stats` | Bestellungen je Zustand, Alter der ältesten offenen |
 
 ## Entscheidungen
@@ -66,7 +66,7 @@ Ohne Docker: `npm test`. Die Tests gegen Postgres werden dann übersprungen.
 - **Die Ware wird beim Bestellen zurückgelegt, nicht beim Bezahlen.** Sonst hätte jemand bezahlt und bekäme nichts.
 - **Keine Antwort heißt nicht „nicht bezahlt“.** Nach dem Zeitlimit von 2 Sekunden bleibt die Bestellung offen und fragt später mit demselben Schlüssel nach. Hat der Anbieter schon abgebucht, erfährt sie es dann.
 - **Eine Sicherung je Kasse.** Scheitert die Hälfte der letzten 20 Anfragen, ist Pause. Alle 3 Sekunden darf eine einzige Anfrage testen, ob es wieder geht. Das hilft auch dem Anbieter auf die Beine.
-- **Zurückgelegt wird nicht ewig.** Nach 30 Minuten verfällt die Bestellung. Wurde schon einmal nach Geld gefragt, sperrt die Kasse vorher den Schlüssel beim Anbieter. Kommt dabei heraus, dass doch bezahlt wurde, gilt die Bestellung.
+- **Zurückgelegt wird nicht ewig.** Nach 30 Minuten verfällt die Bestellung, auch wenn der Anbieter gerade ausfällt. Wurde schon einmal nach Geld gefragt, sperrt die Kasse vorher den Schlüssel beim Anbieter. Kommt dabei heraus, dass doch bezahlt wurde, gilt die Bestellung.
 - **Lieber wenige wegschicken als alle warten lassen.** Wartet eine App schon mit 300 Bestellungen, antwortet sie sofort mit `503`. Der gleiche Schlüssel macht das Wiederholen ungefährlich.
 - **Bestand am Artikel, mit `CHECK (stock >= 0)`.** Alle Käufer desselben Artikels stehen kurz hintereinander an. Weil nur ein Befehl nötig ist, dauert das Millisekunden.
 

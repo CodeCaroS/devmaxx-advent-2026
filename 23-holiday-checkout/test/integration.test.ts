@@ -98,12 +98,45 @@ test('held too long: untouched and unpaid orders expire, a secretly paid one cou
   await sleep(10);
   await hurry();
   const late = cashier({ holdMs: 1 });
+  assert.equal(await late.expire(), false);
   await late.step();
   await late.idle();
   const status = async (o: { id: string }) => (await shop.order(o.id))!.status;
   assert.deepEqual([await status(paid), await status(unpaid), await status(untouched)], ['paid', 'expired', 'expired']);
   assert.equal(await stockLeft(), 9);
   assert.equal(provider.charges.get(unpaid.id)?.status, 'cancelled', 'a late charge would be refused');
+});
+
+test('provider down for good: untouched orders expire all the same and give everything back', options, async (t) => {
+  const { order, cashier, shop, stockLeft, provider } = await start(t, 10);
+  await shop.putProduct({ sku: 'bell', name: 'Bell', priceCents: 100, stock: 10 });
+  const open = cashier({ holdMs: 1 });
+  for (let i = 0; i < 20; i++) open.breaker.record(false);
+  await order('untouched-1', { quantity: 2 });
+  await order('untouched-2', { quantity: 3 });
+  await order('untouched-3', { sku: 'bell', quantity: 4 });
+  await sleep(10);
+  assert.equal(await open.step(), false);
+  await Promise.all([open.expire(), cashier({ holdMs: 1 }).expire()]);
+  assert.deepEqual((await shop.products()).map((p) => p.stock), [10, 10]);
+  assert.equal((await shop.stats()).orders.expired, 3);
+  assert.equal(await stockLeft(), 10);
+  assert.ok(open.breaker.open, 'that says nothing about the provider');
+  assert.equal(provider.charges.size, 0);
+});
+
+test('a new price or a delivery during the sale does not bring sold goods back', options, async (t) => {
+  const { order, call, shop, stockLeft } = await start(t, 10);
+  await order('before-the-change', { quantity: 4 });
+  const put = (body: object) => call('PUT', '/admin/products/sled', { name: 'Sled', priceCents: 3900, ...body }).then((r) => r.status);
+  assert.equal(await put({}), 204);
+  assert.equal((await shop.products())[0].priceCents, 3900);
+  assert.equal(await stockLeft(), 6);
+  assert.equal(await put({ addStock: 5 }), 204);
+  assert.equal(await stockLeft(), 11);
+  assert.equal(await put({ stock: 3 }), 204, 'counted by hand');
+  assert.equal(await stockLeft(), 3);
+  assert.equal(await put({ addStock: -1 }), 400);
 });
 
 test('a cashier dies in the middle: another one takes over, stock is returned only once', options, async (t) => {
