@@ -67,7 +67,7 @@ Ohne Docker: `npm test`. Die Tests gegen Postgres werden dann übersprungen.
 - **Nach Kunde verteilt.** Die häufigste Frage („meine Bestellungen“) trifft damit genau einen Shard. Der Preis steht in der Tabelle: „neueste Bestellungen überhaupt“ muss alle fragen und ist so langsam wie der langsamste.
 - **Der Shard entscheidet, nicht die Karte im Router.** Jeder Shard kennt seine eigenen Eimer. Eine Instanz mit veralteter Karte wird dort abgewiesen, liest das Verzeichnis neu und versucht es beim richtigen.
 - **Umzug eines Eimers:** Änderungen mitschreiben, kopieren, Rest nachholen, Eimer einfrieren, letzten Rest kopieren, Prüfsumme vergleichen, Verzeichnis ändern, beim alten abgeben, erst dann beim neuen aktivieren. Durch diese Reihenfolge gehört ein Eimer nie zwei Shards.
-- **Kein Schreibvorgang rutscht durch.** Jeder hält bis zum Commit eine gemeinsame Sperre auf der Zeile seines Eimers. Das Einfrieren wartet auf diese Sperren.
+- **Kein Schreibvorgang rutscht durch.** Jeder hält bis zum Commit eine gemeinsame Sperre auf seinem Eimer. Das Einfrieren wartet auf diese Sperren. Es sind Advisory Locks, keine Zeilensperren mit `FOR SHARE`: Bei denen dürfen neue Schreiber einen wartenden Umzug immer wieder überholen, und ein viel benutzter Eimer käme nie weg.
 - **Absturz mitten im Umzug.** Begonnene Umzüge stehen im Verzeichnis, der nächste Lauf beendet sie zuerst. Ein Test bricht nach jedem der sechs Schritte ab.
 
 ## Messung
@@ -86,6 +86,7 @@ Ohne Docker: `npm test`. Die Tests gegen Postgres werden dann übersprungen.
 
 - Ein einzelner riesiger Kunde lässt sich nicht teilen. Sein Eimer kann allein umziehen, mehr nicht.
 - Stirbt der Umzug zwischen Einfrieren und Aktivieren, sind Schreibzugriffe auf diesen einen Eimer gesperrt (`503`), bis der Umzug noch einmal gestartet wird.
+- Die Prüfsumme liest den ganzen Eimer, während er eingefroren ist. Der Schreibstopp wächst also mit seiner Größe: etwa 45 ms bei 200.000 Bestellungen, 0,3 bis 0,8 s bei 1,2 Millionen. Dauert die Prüfung länger als 10 s, bricht der Umzug ab und der Eimer bleibt benutzbar, wo er war. So große Eimer brauchen mehr Eimer von Anfang an oder eine Prüfsumme, die schon beim Kopieren entsteht.
 - „Neueste Bestellungen überhaupt“ kann einen Eimer für die Millisekunden seiner Übergabe auslassen.
 - Verteilt wird nach Anzahl der Eimer, nicht nach Größe oder Last.
 - Das Verzeichnis ist eine einzelne Datenbank. Laufende Instanzen kommen ohne es aus, Neustarts und Umzüge nicht. Neue Shards brauchen einen Neustart mit erweitertem `SHARDS`.
