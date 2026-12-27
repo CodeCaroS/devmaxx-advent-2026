@@ -11,6 +11,8 @@ export interface Order {
   status: string;
   createdAt: string;
 }
+/** Two orders in the same millisecond on different shards: the id decides, so the list is the same every time. */
+export const newestFirst = (a: Order, b: Order) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : -1);
 const JSON_ORDER = `json_build_object('id', id, 'customerId', customer_id, 'totalCents', total_cents, 'status', status, 'createdAt', created_at)`;
 const RETURNING = `RETURNING ${JSON_ORDER} AS o`;
 
@@ -79,10 +81,10 @@ export function createOrders(cluster: Cluster, waitMs = 3000) {
       const parts = await Promise.all(
         [...cluster.shards.values()].map((shard) =>
           // Rows of a bucket that is still arriving, or already gone, belong to the other shard: skipped here.
-          shard.query(`SELECT ${JSON_ORDER} AS o FROM orders WHERE bucket IN (SELECT bucket FROM buckets WHERE state <> 'incoming') ORDER BY created_at DESC LIMIT $1`, [limit]),
+          shard.query(`SELECT ${JSON_ORDER} AS o FROM orders WHERE bucket IN (SELECT bucket FROM buckets WHERE state <> 'incoming') ORDER BY created_at DESC, id COLLATE "C" DESC LIMIT $1`, [limit]),
         ),
       );
-      return parts.flatMap((p) => p.rows.map((r) => r.o as Order)).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, limit);
+      return parts.flatMap((p) => p.rows.map((r) => r.o as Order)).sort(newestFirst).slice(0, limit);
     },
     async distribution() {
       return Promise.all(

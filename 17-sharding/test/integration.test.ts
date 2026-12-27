@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { bucketOf } from '../src/buckets.ts';
 import { connectCluster, parseShards } from '../src/cluster.ts';
-import { createOrders } from '../src/orders.ts';
+import { createOrders, newestFirst } from '../src/orders.ts';
 import { moveBucket, rebalance } from '../src/rebalance.ts';
 import { createApp } from '../src/server.ts';
 import { freshSchema, serve } from './helpers.ts';
@@ -31,7 +31,7 @@ test('orders live on one shard, and each question is answered from the right pla
   for (let i = 0; i < 60; i++) made.push(await orders.create(`c${i % 20}`, 100 + i));
   assert.equal((await orders.byCustomer('c7', 10)).length, 3);
   assert.deepEqual(await orders.get(made[5].id), made[5]);
-  assert.deepEqual((await orders.recent(10)).map((o) => o.id), made.slice(-10).reverse().map((o) => o.id));
+  assert.deepEqual((await orders.recent(10)).map((o) => o.id), made.toSorted(newestFirst).slice(0, 10).map((o) => o.id));
   const dist = await orders.distribution();
   assert.equal(dist.reduce((s, d) => s + d.orders, 0), 60);
   assert.equal(dist.find((d) => d.shard === 's3')!.buckets, 0);
