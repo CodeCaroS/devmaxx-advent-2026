@@ -48,4 +48,9 @@ test('conflict names keep folder and ending', () => {
   assert.match(conflictPath('a.b/report.txt', 'laptop', at), /^a\.b\/report \(Konflikt laptop 2026-12-21 09-15-00 \w+\)\.txt$/);
   assert.match(conflictPath('a.b/.env', 'x', at), /^a\.b\/\.env \(Konflikt/);
   assert.ok(validPath(conflictPath('a.b/report', 'x', at)));
+  for (const long of [`${'x'.repeat(250)}.txt`, `a/${'ü😀'.repeat(41)}.txt`, `a.${'y'.repeat(245)}`, `${'d/'.repeat(240)}report.txt`, `${'d/'.repeat(213)}${'z'.repeat(70)}.txt`]) {
+    const copy = conflictPath(long, 'a-device-with-a-really-long-na', at);
+    assert.ok(validPath(copy) && Buffer.byteLength(copy.slice(copy.lastIndexOf('/') + 1)) <= 255 && copy.includes('(Konflikt'), copy);
+    assert.ok(copy.isWellFormed());
+  }
 });

@@ -66,6 +66,8 @@ Ohne Docker: `npm test`. Die Tests gegen Postgres werden dann übersprungen. Ein
 - **Eine Nummer je Änderung und Konto.** Das Festschreiben läuft je Konto nacheinander. Deshalb kann ein Gerät mit einer einzigen Zahl sagen, was es schon kennt.
 - **Keine Stücke über Konten hinweg teilen.** Das spart Platz, verrät aber, ob jemand anderes eine bestimmte Datei besitzt.
 - **Dem Server nicht blind glauben.** Pfade, die aus dem Ordner hinausführen, lehnt auch das Gerät ab, ebenso Umwege über Verknüpfungen.
+- **Eine Datei hält die anderen nicht auf.** Lässt sich eine Änderung nicht übernehmen, merkt das Gerät sie sich, macht mit den übrigen weiter und versucht es in der nächsten Runde erneut.
+- **Datei hier, Ordner dort, gleicher Name:** Was im Weg steht, bekommt einen Konfliktnamen. So bleibt beides erhalten.
 
 ## Messung
 
