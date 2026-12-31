@@ -1,0 +1,14 @@
+{
+  "name": "order-matching",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test test/*.test.ts",
+    "bench": "node scripts/bench.ts",
+    "load": "node scripts/load.ts"
+  }
+}
