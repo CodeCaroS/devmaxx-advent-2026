@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Neujahrsgruß</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 1rem auto; padding: 0 1rem; }
+      label { display: block; margin-top: 0.75rem; }
+      input, textarea, select { font: inherit; width: 100%; box-sizing: border-box; }
+      button { font: inherit; margin-top: 0.75rem; }
+      #countdown { font-size: 3rem; font-variant-numeric: tabular-nums; margin: 0; }
+      #greeting { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1.5rem; margin: 0; }
+      td, th { text-align: left; padding: 0.15rem 0.75rem 0.15rem 0; vertical-align: top; }
+      .past { opacity: 0.7; }
+    </style>
+    <script type="module" src="/page.js"></script>
+  </head>
+  <body>
+    <h1>Neujahrsgruß</h1>
+    <section id="card" hidden>
+      <div id="closed">
+        <p>Für dich liegt eine Karte bereit. Sie öffnet sich in</p>
+        <p id="countdown" role="timer"></p>
+        <p id="when"></p>
+      </div>
+      <div id="open" hidden>
+        <blockquote id="greeting"></blockquote>
+        <p id="from"></p>
+        <button id="clink">Anstoßen</button> <span id="clinks"></span>
+      </div>
+      <p><a href="/">Selbst eine Karte schreiben</a></p>
+    </section>
+    <form id="write" hidden>
+      <label>Von <input name="from" maxlength="60" required autocomplete="name" /></label>
+      <label>Gruß <textarea name="text" maxlength="500" rows="4" required></textarea></label>
+      <label>Öffnet sich um Mitternacht in <select name="zone" required></select></label>
+      <button>Karte erstellen</button>
+    </form>
+    <p id="state" role="status"></p>
+    <section id="world" hidden>
+      <h2>Wo das Jahr wann beginnt</h2>
+      <table>
+        <thead><tr><th>Deine Zeit</th><th>Orte</th><th>Karten</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </body>
+</html>
