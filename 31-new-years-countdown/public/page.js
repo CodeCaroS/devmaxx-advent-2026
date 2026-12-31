@@ -32,9 +32,12 @@ async function showCard(id) {
   $('from').textContent = card.from;
   $('closed').hidden = true;
   $('open').hidden = false;
+  // The number from the server may be two seconds old. It must not take back the own clink.
+  let clinks = 0;
+  const show = (n) => ($('clinks').textContent = `${(clinks = Math.max(clinks, n))} Mal angestoßen`);
   const count = async () => {
     const answer = await fetch(`/cards/${id}/clinks`).catch(() => null);
-    if (answer?.ok) $('clinks').textContent = `${(await answer.json()).clinks} Mal angestoßen`;
+    if (answer?.ok) show((await answer.json()).clinks);
   };
   $('clink').onclick = async () => {
     $('clink').disabled = true;
@@ -44,8 +47,7 @@ async function showCard(id) {
       return say('Das hat nicht geklappt. Bitte noch einmal.');
     }
     say('Prost!');
-    await sleep(1100); // the shown number is up to a second old
-    count();
+    show(clinks + 1);
   };
   count();
   setInterval(() => document.hidden || count(), 10_000);
