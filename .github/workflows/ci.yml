@@ -48,6 +48,10 @@ jobs:
           - 25-famous-outages
           - 26-hotel-booking
           - 27-live-stream-chat
+          - 28-ai-serving
+          - 29-order-matching
+          - 30-design-review
+          - 31-new-years-countdown
     defaults:
       run:
         working-directory: ${{ matrix.project }}
@@ -94,6 +98,7 @@ jobs:
           - 24-package-tracking
           - 26-hotel-booking
           - 27-live-stream-chat
+          - 31-new-years-countdown
     defaults:
       run:
         working-directory: ${{ matrix.project }}

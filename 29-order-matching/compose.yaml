@@ -1,0 +1,18 @@
+name: advent29-order-matching
+
+services:
+  # Exactly one. Two of them would each keep their own order book.
+  exchange:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:3000"
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-only-for-local-trials}
+    volumes:
+      - data:/data
+    stop_grace_period: 10s
+    restart: unless-stopped
+
+volumes:
+  data:

@@ -34,6 +34,10 @@ Jedes Projekt-README hat einen Abschnitt „Aufgabe“: worum es an dem Tag ging
 | 25 | [Berühmte Ausfälle](25-famous-outages) | Sieben echte Ausfälle und was sie klein gehalten hätte | Node.js, keine Abhängigkeiten |
 | 26 | [Hotelbuchung](26-hotel-booking) | Keine Nacht doppelt verkaufen und trotzdem schnell suchen | nginx (Cache), Postgres |
 | 27 | [Livestream-Chat](27-live-stream-chat) | Jede Nachricht bei allen, in höchstens zwei Sekunden | nginx, WebSockets, Redis Streams |
+| 28 | [KI-App betreiben](28-ai-serving) | Antworten beginnen sofort, ohne eine Grafikkarte je Person | nginx, nachgebautes Modell, Warteschlange, Streaming |
+| 29 | [Order Matching](29-order-matching) | Käufer und Verkäufer gerecht zusammenbringen, jedes Mal gleich | ein Kern im Speicher, Journal auf der Platte |
+| 30 | [Design-Review](30-design-review) | In acht Entwürfen den Fehler finden, bevor es die Nutzer tun | Node.js, probiert alle Reihenfolgen aus |
+| 31 | [Neujahrs-Countdown](31-new-years-countdown) | Alle öffnen ihre Karte in derselben Sekunde, Zeitzone für Zeitzone | nginx (Cache), Verschlüsselung, Postgres |
 
 ## Voraussetzungen
 
@@ -42,7 +46,7 @@ Jedes Projekt-README hat einen Abschnitt „Aufgabe“: worum es an dem Tag ging
 
 ## Starten
 
-Jedes Projekt startet in seinem Ordner (Projekt 25 mit `npm start`, ohne Docker):
+Jedes Projekt startet in seinem Ordner (Projekte 25 und 30 mit `npm start`, ohne Docker):
 
 ```
 docker compose up --build
@@ -57,7 +61,7 @@ npm install
 npm test
 ```
 
-Integrationstests gegen echte Dienste (alle Projekte außer 1 und 25):
+Integrationstests gegen echte Dienste (alle Projekte außer 1, 25, 28, 29 und 30):
 
 ```
 docker compose --profile test run --rm --build test
