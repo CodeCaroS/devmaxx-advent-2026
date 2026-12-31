@@ -1,0 +1,15 @@
+{
+  "name": "ai-serving",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "gpu": "node src/gpu-main.ts",
+    "test": "node --test test/*.test.ts",
+    "compare": "node scripts/compare.ts",
+    "load": "node scripts/load.ts"
+  }
+}

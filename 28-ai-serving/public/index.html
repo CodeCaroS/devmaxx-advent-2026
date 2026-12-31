@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KI-Assistent</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 1rem auto; padding: 0 1rem; }
+      #chat p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.5rem 0; padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid #8886; }
+      #chat .mine { margin-left: 3rem; background: #8882; }
+      form { display: flex; gap: 0.5rem; margin: 1rem 0; }
+      #text { flex: 1; min-width: 0; font: inherit; }
+    </style>
+    <script type="module" src="/page.js"></script>
+  </head>
+  <body>
+    <h1>KI-Assistent</h1>
+    <p>Das Modell ist nachgebaut und antwortet mit Winterwörtern. Echt ist alles darum herum.</p>
+    <div id="chat"></div>
+    <p id="state" role="status"></p>
+    <form>
+      <label for="text">Frage</label>
+      <input id="text" maxlength="5000" autocomplete="off" required />
+      <button id="send">Senden</button>
+      <button id="stop" type="button" hidden>Anhalten</button>
+    </form>
+  </body>
+</html>

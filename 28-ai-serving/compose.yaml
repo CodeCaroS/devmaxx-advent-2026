@@ -1,0 +1,45 @@
+name: advent28-ai-serving
+
+x-gpu: &gpu
+  build:
+    context: .
+    target: gpu
+  init: true
+  environment:
+    MAX_WAITING: ${MAX_WAITING:-32}
+  stop_grace_period: 10s
+  restart: unless-stopped
+
+services:
+  lb:
+    image: nginx:stable-alpine
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      GPUS: http://gpu-1:4000,http://gpu-2:4000,http://gpu-3:4000
+      PER_PERSON: ${PER_PERSON:-2}
+    deploy:
+      replicas: ${APPS:-2}
+    stop_grace_period: 30s
+    depends_on:
+      gpu-1:
+        condition: service_healthy
+      gpu-2:
+        condition: service_healthy
+      gpu-3:
+        condition: service_healthy
+    restart: unless-stopped
+
+  gpu-1: *gpu
+  gpu-2: *gpu
+  gpu-3: *gpu
